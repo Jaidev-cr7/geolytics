@@ -1,0 +1,25 @@
+sample_id,text,target_brand,aspect,label,response_id,provider,prompt_id,is_synthetic
+s01,"AcmeCloud offers excellent reporting and intuitive dashboards.",AcmeCloud,FEATURES,positive,resp_01,openrouter,p_01,true
+s02,"RivalPM has affordable pricing plans for small startups.",RivalPM,PRICING,positive,resp_02,openrouter,p_01,true
+s03,"AcmeCloud is reliable with strong enterprise security compliance.",AcmeCloud,SECURITY_PRIVACY,positive,resp_03,openrouter,p_02,true
+s04,"RivalPM provides fast customer support and helpful docs.",RivalPM,SUPPORT,positive,resp_04,openrouter,p_02,true
+s05,"AcmeCloud integrations with Slack and Jira work seamlessly.",AcmeCloud,INTEGRATIONS,positive,resp_05,openrouter,p_03,true
+s06,"RivalPM is easy to onboard for non-technical teams.",RivalPM,EASE_OF_USE,positive,resp_06,openrouter,p_03,true
+s07,"AcmeCloud pricing is very expensive compared to alternatives.",AcmeCloud,PRICING,negative,resp_07,openrouter,p_04,true
+s08,"RivalPM suffers from slow performance on large boards.",RivalPM,PERFORMANCE,negative,resp_08,openrouter,p_04,true
+s09,"AcmeCloud has a steep learning curve and clunky menus.",AcmeCloud,EASE_OF_USE,negative,resp_09,openrouter,p_05,true
+s10,"RivalPM lacks basic enterprise SSO and audit logging.",RivalPM,SECURITY_PRIVACY,negative,resp_10,openrouter,p_05,true
+s11,"AcmeCloud support response times have been poor lately.",AcmeCloud,SUPPORT,negative,resp_11,openrouter,p_06,true
+s12,"RivalPM reporting features are limited for finance teams.",RivalPM,FEATURES,negative,resp_12,openrouter,p_06,true
+s13,"AcmeCloud is a cloud project management vendor founded in 2019.",AcmeCloud,GENERAL,neutral,resp_13,openrouter,p_07,true
+s14,"RivalPM publishes monthly product changelog updates.",RivalPM,GENERAL,neutral,resp_14,openrouter,p_07,true
+s15,"AcmeCloud offers three subscription tiers on its website.",AcmeCloud,PRICING,neutral,resp_15,openrouter,p_08,true
+s16,"RivalPM integrates with GitHub and Google Workspace.",RivalPM,INTEGRATIONS,neutral,resp_16,openrouter,p_08,true
+s17,"AcmeCloud is listed in the enterprise project software directory.",AcmeCloud,GENERAL,neutral,resp_17,openrouter,p_09,true
+s18,"RivalPM operates data centers in North America and Europe.",RivalPM,SECURITY_PRIVACY,neutral,resp_18,openrouter,p_09,true
+s19,"AcmeCloud has great analytics features, but its reporting builder is clunky.",AcmeCloud,FEATURES,mixed,resp_19,openrouter,p_10,true
+s20,"RivalPM starter pricing is affordable, though enterprise tiers are expensive.",RivalPM,PRICING,mixed,resp_20,openrouter,p_10,true
+s21,"AcmeCloud support is friendly yet slow to resolve complex tickets.",AcmeCloud,SUPPORT,mixed,resp_21,openrouter,p_11,true
+s22,"RivalPM is easy to start using, but advanced settings feel confusing.",RivalPM,EASE_OF_USE,mixed,resp_22,openrouter,p_11,true
+s23,"AcmeCloud performance is fast on dashboards yet lags during exports.",AcmeCloud,PERFORMANCE,mixed,resp_23,openrouter,p_12,true
+s24,"RivalPM uptime is mostly reliable, though occasional webhook outages occur.",RivalPM,RELIABILITY,mixed,resp_24,openrouter,p_12,true

@@ -1,0 +1,22 @@
+{
+  "name": "geolytics",
+  "version": "1.0.0",
+  "private": true,
+  "description": "GEOlytics — Generative Engine Optimization Intelligence Platform",
+  "workspaces": [
+    "packages/shared",
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "build": "npm run build -w @geolytics/shared && npm run build -w @geolytics/api && npm run build -w @geolytics/web",
+    "typecheck": "npm run typecheck -w @geolytics/shared && npm run typecheck -w @geolytics/api && npm run typecheck -w @geolytics/web",
+    "test": "npm run test -w @geolytics/shared && npm run test -w @geolytics/api && npm run test -w @geolytics/web",
+    "dev:api": "npm run dev -w @geolytics/api",
+    "dev:worker": "npm run dev:worker -w @geolytics/api",
+    "dev:web": "npm run dev -w @geolytics/web"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

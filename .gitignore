@@ -1,0 +1,76 @@
+# Dependencies
+node_modules/
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Builds & coverage
+dist/
+build/
+*.tsbuildinfo
+coverage/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+*credentials*.json
+*secret*.json
+
+# Database dumps & local DB files
+backups/
+*.dump
+*.sql.gz
+*.sqlite
+*.sqlite3
+*.db
+
+# Local model artifacts, weights & Colab outputs
+local-model-artifacts/
+ml-service/artifacts/incoming/
+ml-service/artifacts/sentiment/
+ml-training/outputs/
+ml-training/checkpoints/
+ml-training/runs/
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.h5
+
+# Local datasets, private collection exports & generated archives
+exports/
+ml-training/dataset/*.csv
+ml-training/dataset/*.jsonl
+ml-training/dataset/*.parquet
+ml-training/dataset/*.xlsx
+!ml-training/tests/fixtures/smoke_rows.csv
+geolytics_ml_training*.zip
+geolytics_sentiment_model_*.zip
+*.zip
+
+# Internal planning docs
+PLAN.md
+*PLAN*.md
+
+# Logs, temp & OS files
+*.log
+npm-debug.log*
+tmp/
+temp/
+.tmp/
+.DS_Store
+Thumbs.db

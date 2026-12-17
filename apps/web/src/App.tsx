@@ -1,0 +1,75 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { Layout } from './components/Layout';
+import { AuthProvider, useAuth } from './lib/auth-context';
+import { AuditsPage } from './pages/AuditsPage';
+import { LoginPage, RegisterPage } from './pages/AuthPages';
+import { BrandsPage } from './pages/BrandsPage';
+import { ContentStudioPage } from './pages/ContentStudioPage';
+import { DashboardPage } from './pages/DashboardPage';
+import { OpportunitiesPage } from './pages/OpportunitiesPage';
+import { PromptsPage } from './pages/PromptsPage';
+import { ResponseDetailPage, RunDetailPage, RunsListPage } from './pages/RunsPage';
+import { MethodologyPage, MlSettingsPage, ProvidersSettingsPage } from './pages/SettingsPages';
+import { SourcesPage } from './pages/SourcesPage';
+import { TrendsPage } from './pages/TrendsPage';
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { retry: 1, staleTime: 10000 },
+  },
+});
+
+function ProtectedRoute({ children }: { children: React.ReactNode }) {
+  const { session, loading } = useAuth();
+  if (loading) return <div className="p-8 text-sm text-slate-500">Loading session…</div>;
+  if (!session) return <Navigate to="/login" replace />;
+  return <>{children}</>;
+}
+
+function HomeRedirect() {
+  const { session, loading } = useAuth();
+  if (loading) return <div className="p-8 text-sm text-slate-500">Loading…</div>;
+  const orgId = session?.activeOrgId ?? session?.organizations[0]?.id;
+  return <Navigate to={orgId ? `/app/${orgId}/dashboard` : '/login'} replace />;
+}
+
+export function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/" element={<HomeRedirect />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
+            <Route path="/methodology" element={<MethodologyPage />} />
+
+            <Route
+              path="/app/:orgId"
+              element={
+                <ProtectedRoute>
+                  <Layout />
+                </ProtectedRoute>
+              }
+            >
+              <Route path="dashboard" element={<DashboardPage />} />
+              <Route path="analytics/trends" element={<TrendsPage />} />
+              <Route path="analytics/sources" element={<SourcesPage />} />
+              <Route path="brand" element={<BrandsPage />} />
+              <Route path="prompts" element={<PromptsPage />} />
+              <Route path="runs" element={<RunsListPage />} />
+              <Route path="runs/:batchId" element={<RunDetailPage />} />
+              <Route path="responses/:responseId" element={<ResponseDetailPage />} />
+              <Route path="opportunities" element={<OpportunitiesPage />} />
+              <Route path="content" element={<ContentStudioPage />} />
+              <Route path="audits" element={<AuditsPage />} />
+              <Route path="settings/providers" element={<ProvidersSettingsPage />} />
+              <Route path="settings/ml" element={<MlSettingsPage />} />
+            </Route>
+          </Routes>
+        </BrowserRouter>
+      </AuthProvider>
+    </QueryClientProvider>
+  );
+}

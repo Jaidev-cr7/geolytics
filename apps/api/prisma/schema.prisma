@@ -1,0 +1,1005 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// Enums
+// ============================================================================
+
+enum OrgRole {
+  ADMIN
+  ANALYST
+  VIEWER
+}
+
+enum BrandKind {
+  PRIMARY
+  COMPETITOR
+}
+
+enum AliasType {
+  NAME
+  PRODUCT
+  ABBREVIATION
+  MISSPELLING
+}
+
+enum TopicSource {
+  MANUAL
+  CLUSTER_SUGGESTED
+}
+
+enum SearchIntent {
+  INFORMATIONAL
+  COMMERCIAL_INVESTIGATION
+  TRANSACTIONAL
+  NAVIGATIONAL
+  LOCAL
+  COMPARISON
+}
+
+enum RunTrigger {
+  MANUAL
+  SCHEDULED
+}
+
+enum RunBatchStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  PARTIAL
+  FAILED
+  CANCELLED
+}
+
+enum ProviderRunStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+  SKIPPED_BUDGET
+  CANCELLED
+}
+
+enum AnalysisStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+enum EvidenceType {
+  LLM_BENCHMARK
+  PROVIDER_CITATION
+  MODEL_STATED_URL
+  WEB_SEARCH
+  DERIVED_ESTIMATE
+  EXTERNAL_AI_SEARCH
+}
+
+enum CitationVerifyStatus {
+  UNCHECKED
+  REACHABLE
+  UNREACHABLE
+}
+
+enum AnswerFormat {
+  RANKED_LIST
+  BULLETED_LIST
+  COMPARISON_TABLE
+  STEP_BY_STEP
+  PROSE_EXPLANATION
+  DEFINITION
+  REFUSAL_OR_HEDGE
+}
+
+enum SourceCategory {
+  REVIEW_PLATFORM
+  FORUM_COMMUNITY
+  NEWS_MEDIA
+  BLOG_ARTICLE
+  LISTICLE_COMPARISON
+  DOCUMENTATION
+  VENDOR_PRODUCT_PAGE
+  MARKETPLACE
+  VIDEO_SOCIAL
+  ACADEMIC_GOV
+  OTHER
+}
+
+enum SourceOwnership {
+  OWNED
+  COMPETITOR
+  THIRD_PARTY
+}
+
+enum MentionSourceType {
+  AI_RESPONSE
+  SEARCH_RESULT
+}
+
+enum MatchType {
+  EXACT
+  ALIAS
+  FUZZY
+  DISAMBIGUATED
+}
+
+enum Aspect {
+  PRICING
+  QUALITY
+  FEATURES
+  EASE_OF_USE
+  SUPPORT
+  RELIABILITY
+  PERFORMANCE
+  SECURITY_PRIVACY
+  INTEGRATIONS
+  GENERAL
+}
+
+enum SentimentLabel {
+  POSITIVE
+  NEGATIVE
+  NEUTRAL
+  MIXED
+}
+
+enum ModelTask {
+  SENTIMENT
+  EMBEDDING
+  ENTITY
+}
+
+enum ModelKind {
+  BASELINE
+  CUSTOM
+}
+
+enum ModelStatus {
+  STAGED
+  ACTIVE
+  RETIRED
+  REJECTED
+}
+
+enum OpportunityType {
+  PROMPT_GAP
+  TOPIC_GAP
+  CONTENT_GAP
+  SOURCE_OPPORTUNITY
+  SENTIMENT_RISK
+}
+
+enum OpportunityStatus {
+  NEW
+  IN_REVIEW
+  ACCEPTED
+  IN_PROGRESS
+  DONE
+  DISMISSED
+}
+
+enum BriefStatus {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  REJECTED
+}
+
+enum AuditStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum AuditCategory {
+  TECHNICAL
+  CONTENT
+  STRUCTURED_DATA
+  LINKING
+  FRESHNESS
+  COVERAGE
+}
+
+enum AuditSeverity {
+  HIGH
+  MEDIUM
+  LOW
+  INFO
+}
+
+enum ProviderName {
+  OPENROUTER
+  TAVILY
+  ML
+}
+
+// ============================================================================
+// Identity & Tenancy
+// ============================================================================
+
+model User {
+  id               String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email            String               @unique
+  passwordHash     String               @map("password_hash")
+  name             String
+  emailVerifiedAt  DateTime?            @map("email_verified_at") @db.Timestamptz
+  failedLoginCount Int                  @default(0) @map("failed_login_count")
+  lockedUntil      DateTime?            @map("locked_until") @db.Timestamptz
+  lastLoginAt      DateTime?            @map("last_login_at") @db.Timestamptz
+  createdAt        DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime             @updatedAt @map("updated_at") @db.Timestamptz
+
+  sessions         Session[]
+  memberships      OrganizationMember[]
+  auditEvents      AuditEvent[]
+  opportunityRevs  OpportunityReview[]
+
+  @@map("users")
+}
+
+model Session {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  tokenHash   String    @unique @map("token_hash")
+  activeOrgId String?   @map("active_org_id") @db.Uuid
+  csrfSecret  String    @map("csrf_secret")
+  ip          String?
+  userAgent   String?   @map("user_agent")
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model Organization {
+  id          String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String
+  slug        String               @unique
+  settings    Json                 @default("{}")
+  createdBy   String?              @map("created_by") @db.Uuid
+  createdAt   DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime             @updatedAt @map("updated_at") @db.Timestamptz
+
+  members     OrganizationMember[]
+  brands      Brand[]
+  topics      Topic[]
+  personas    Persona[]
+  prompts     Prompt[]
+  runBatches  RunBatch[]
+  opportunities Opportunity[]
+  briefs      ContentBrief[]
+  siteAudits  SiteAudit[]
+  usageRecords UsageRecord[]
+  auditEvents AuditEvent[]
+  annotationExports AnnotationExport[]
+
+  @@map("organizations")
+}
+
+model OrganizationMember {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  userId         String       @map("user_id") @db.Uuid
+  role           OrgRole      @default(ANALYST)
+  joinedAt       DateTime     @default(now()) @map("joined_at") @db.Timestamptz
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+  @@map("organization_members")
+}
+
+model OrganizationApiKey {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  provider       ProviderName
+  ciphertext     String
+  iv             String
+  authTag        String       @map("auth_tag")
+  keyVersion     Int          @default(1) @map("key_version")
+  last4          String
+  createdBy      String?      @map("created_by") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@unique([organizationId, provider])
+  @@map("organization_api_keys")
+}
+
+// ============================================================================
+// Brand Configuration
+// ============================================================================
+
+model Brand {
+  id              String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId  String        @map("organization_id") @db.Uuid
+  kind            BrandKind     @default(PRIMARY)
+  primaryBrandId  String?       @map("primary_brand_id") @db.Uuid
+  name            String
+  websiteUrl      String        @map("website_url")
+  industry        String        @default("")
+  description     String        @default("")
+  targetCountries String[]      @default(["US"]) @map("target_countries")
+  targetAudience  String        @default("") @map("target_audience")
+  descriptionEmbedding Unsupported("vector(384)")? @map("description_embedding")
+  deletedAt       DateTime?     @map("deleted_at") @db.Timestamptz
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  primaryBrand    Brand?        @relation("BrandCompetitors", fields: [primaryBrandId], references: [id])
+  competitors     Brand[]       @relation("BrandCompetitors")
+  aliases         BrandAlias[]
+  domains         BrandDomain[]
+  mentions        BrandMention[]
+  searchResults   SearchResult[]
+  siteAudits      SiteAudit[]
+
+  @@index([organizationId, kind])
+  @@map("brands")
+}
+
+model BrandAlias {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId  String    @map("organization_id") @db.Uuid
+  brandId         String    @map("brand_id") @db.Uuid
+  alias           String
+  aliasType       AliasType @default(NAME) @map("alias_type")
+  caseSensitive   Boolean   @default(false) @map("case_sensitive")
+  isAmbiguous     Boolean   @default(false) @map("is_ambiguous")
+  contextKeywords String[]  @default([]) @map("context_keywords")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  brand           Brand     @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([brandId])
+  @@map("brand_aliases")
+}
+
+model BrandDomain {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  brandId        String   @map("brand_id") @db.Uuid
+  domain         String
+  isPrimary      Boolean  @default(true) @map("is_primary")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  brand          Brand    @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, domain])
+  @@map("brand_domains")
+}
+
+// ============================================================================
+// Prompts, Topics, Personas
+// ============================================================================
+
+model Topic {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  name           String
+  description    String       @default("")
+  source         TopicSource  @default(MANUAL)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  prompts        Prompt[]
+
+  @@unique([organizationId, name])
+  @@map("topics")
+}
+
+model Persona {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  name           String
+  description    String       @default("")
+  expertiseLevel String       @default("intermediate") @map("expertise_level")
+  goals          String       @default("")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  prompts        Prompt[]
+
+  @@unique([organizationId, name])
+  @@map("personas")
+}
+
+model Prompt {
+  id                String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId    String           @map("organization_id") @db.Uuid
+  text              String
+  textHash          String           @map("text_hash")
+  topicId           String?          @map("topic_id") @db.Uuid
+  personaId         String?          @map("persona_id") @db.Uuid
+  intent            SearchIntent?
+  intentSuggested   SearchIntent?    @map("intent_suggested")
+  intentConfidence  Float?           @map("intent_confidence")
+  country           String           @default("US")
+  language          String           @default("en")
+  businessRelevance Int              @default(3) @map("business_relevance")
+  personaInjection  Boolean          @default(false) @map("persona_injection")
+  isActive          Boolean          @default(true) @map("is_active")
+  deletedAt         DateTime?        @map("deleted_at") @db.Timestamptz
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization      Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  topic             Topic?           @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  persona           Persona?         @relation(fields: [personaId], references: [id], onDelete: SetNull)
+  embedding         PromptEmbedding?
+  providerRuns      ProviderRun[]
+  searchRuns        SearchRun[]
+  aiResponses       AiResponse[]
+  opportunities     Opportunity[]
+
+  @@index([organizationId, isActive])
+  @@index([organizationId, topicId])
+  @@map("prompts")
+}
+
+model PromptEmbedding {
+  promptId       String                      @id @map("prompt_id") @db.Uuid
+  organizationId String                      @map("organization_id") @db.Uuid
+  modelName      String                      @map("model_name")
+  textHash       String                      @map("text_hash")
+  embedding      Unsupported("vector(384)")
+  updatedAt      DateTime                    @updatedAt @map("updated_at") @db.Timestamptz
+
+  prompt         Prompt                      @relation(fields: [promptId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@map("prompt_embeddings")
+}
+
+// ============================================================================
+// Execution & Evidence
+// ============================================================================
+
+model LlmModel {
+  id                 String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider           String        @default("openrouter")
+  modelIdentifier    String        @map("model_identifier")
+  displayName        String        @map("display_name")
+  isFree             Boolean       @default(true) @map("is_free")
+  enabled            Boolean       @default(true)
+  contextLength      Int?          @map("context_length")
+  lastHealthCheckAt  DateTime?     @map("last_health_check_at") @db.Timestamptz
+  lastHealthStatus   String?       @map("last_health_status")
+  deprecatedAt       DateTime?     @map("deprecated_at") @db.Timestamptz
+  createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+
+  providerRuns       ProviderRun[]
+
+  @@unique([provider, modelIdentifier])
+  @@map("llm_models")
+}
+
+model RunBatch {
+  id                  String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId      String         @map("organization_id") @db.Uuid
+  trigger             RunTrigger     @default(MANUAL)
+  triggeredBy         String?        @map("triggered_by") @db.Uuid
+  status              RunBatchStatus @default(QUEUED)
+  config              Json           @default("{}")
+  benchmarkConfigHash String         @map("benchmark_config_hash")
+  idempotencyKey      String?        @map("idempotency_key")
+  counts              Json           @default("{}")
+  startedAt           DateTime?      @map("started_at") @db.Timestamptz
+  finishedAt          DateTime?      @map("finished_at") @db.Timestamptz
+  createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization        Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  providerRuns        ProviderRun[]
+  searchRuns          SearchRun[]
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@map("run_batches")
+}
+
+model ProviderRun {
+  id              String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId  String            @map("organization_id") @db.Uuid
+  runBatchId      String            @map("run_batch_id") @db.Uuid
+  promptId        String            @map("prompt_id") @db.Uuid
+  promptTextHash  String            @map("prompt_text_hash")
+  finalPromptText String            @map("final_prompt_text")
+  llmModelId      String            @map("llm_model_id") @db.Uuid
+  repetitionIndex Int               @default(0) @map("repetition_index")
+  status          ProviderRunStatus @default(PENDING)
+  attemptCount    Int               @default(0) @map("attempt_count")
+  errorKind       String?           @map("error_kind")
+  errorMessage    String?           @map("error_message")
+  startedAt       DateTime?         @map("started_at") @db.Timestamptz
+  finishedAt      DateTime?         @map("finished_at") @db.Timestamptz
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime          @updatedAt @map("updated_at") @db.Timestamptz
+
+  runBatch        RunBatch          @relation(fields: [runBatchId], references: [id], onDelete: Cascade)
+  prompt          Prompt            @relation(fields: [promptId], references: [id], onDelete: Cascade)
+  llmModel        LlmModel          @relation(fields: [llmModelId], references: [id])
+  aiResponse      AiResponse?
+
+  @@unique([runBatchId, promptId, llmModelId, repetitionIndex])
+  @@index([organizationId, promptId, createdAt])
+  @@index([status])
+  @@map("provider_runs")
+}
+
+model AiResponse {
+  id                String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId    String             @map("organization_id") @db.Uuid
+  providerRunId     String             @unique @map("provider_run_id") @db.Uuid
+  promptId          String             @map("prompt_id") @db.Uuid
+  requestedModel    String             @map("requested_model")
+  servedModel       String             @map("served_model")
+  textRaw           String             @map("text_raw")
+  textPlain         String             @map("text_plain")
+  finishReason      String?            @map("finish_reason")
+  temperature       Float              @default(0.7)
+  latencyMs         Int                @map("latency_ms")
+  providerRequestId String?            @map("provider_request_id")
+  rawResponse       Json               @map("raw_response")
+  analysisStatus    AnalysisStatus     @default(PENDING) @map("analysis_status")
+  analyzerVersion   String             @default("v1") @map("analyzer_version")
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz
+
+  providerRun       ProviderRun        @relation(fields: [providerRunId], references: [id], onDelete: Cascade)
+  prompt            Prompt             @relation(fields: [promptId], references: [id], onDelete: Cascade)
+  citations         ResponseCitation[]
+  features          ResponseFeature?
+  mentions          BrandMention[]
+
+  @@index([organizationId, promptId, createdAt])
+  @@index([organizationId, servedModel, createdAt])
+  @@map("ai_responses")
+}
+
+model ResponseCitation {
+  id           String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String             @map("organization_id") @db.Uuid
+  aiResponseId String               @map("ai_response_id") @db.Uuid
+  evidenceType EvidenceType         @map("evidence_type")
+  url          String
+  domain       String
+  title        String?
+  charStart    Int?                 @map("char_start")
+  verified     CitationVerifyStatus @default(UNCHECKED)
+  createdAt    DateTime             @default(now()) @map("created_at") @db.Timestamptz
+
+  aiResponse   AiResponse           @relation(fields: [aiResponseId], references: [id], onDelete: Cascade)
+
+  @@index([aiResponseId])
+  @@index([organizationId, domain])
+  @@map("response_citations")
+}
+
+model ResponseFeature {
+  aiResponseId      String       @id @map("ai_response_id") @db.Uuid
+  organizationId    String       @map("organization_id") @db.Uuid
+  promptId          String       @map("prompt_id") @db.Uuid
+  servedModel       String       @map("served_model")
+  runDate           DateTime     @map("run_date") @db.Date
+  answerFormat      AnswerFormat @map("answer_format")
+  mentionedBrandIds String[]     @map("mentioned_brand_ids") @db.Uuid
+  brandRanks        Json         @default("{}") @map("brand_ranks")
+  mentionCounts     Json         @default("{}") @map("mention_counts")
+  wordCount         Int          @default(0) @map("word_count")
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  aiResponse        AiResponse   @relation(fields: [aiResponseId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, runDate, servedModel])
+  @@index([organizationId, runDate, answerFormat])
+  @@map("response_features")
+}
+
+model SearchRun {
+  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  runBatchId     String            @map("run_batch_id") @db.Uuid
+  promptId       String            @map("prompt_id") @db.Uuid
+  queryText      String            @map("query_text")
+  params         Json              @default("{}")
+  status         ProviderRunStatus @default(PENDING)
+  cacheHit       Boolean           @default(false) @map("cache_hit")
+  creditsUsed    Int               @default(0) @map("credits_used")
+  errorKind      String?           @map("error_kind")
+  errorMessage   String?           @map("error_message")
+  rawResponse    Json?             @map("raw_response")
+  latencyMs      Int?              @map("latency_ms")
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz
+
+  runBatch       RunBatch          @relation(fields: [runBatchId], references: [id], onDelete: Cascade)
+  prompt         Prompt            @relation(fields: [promptId], references: [id], onDelete: Cascade)
+  results        SearchResult[]
+
+  @@unique([runBatchId, promptId])
+  @@index([organizationId, promptId, createdAt])
+  @@map("search_runs")
+}
+
+model WebSource {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  urlNormalized  String         @map("url_normalized")
+  urlHash        String         @unique @map("url_hash")
+  domain         String
+  host           String
+  title          String         @default("")
+  sourceCategory SourceCategory @default(OTHER) @map("source_category")
+  firstSeenAt    DateTime       @default(now()) @map("first_seen_at") @db.Timestamptz
+  lastSeenAt     DateTime       @default(now()) @map("last_seen_at") @db.Timestamptz
+
+  searchResults  SearchResult[]
+
+  @@index([domain])
+  @@map("web_sources")
+}
+
+model SearchResult {
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  searchRunId    String          @map("search_run_id") @db.Uuid
+  webSourceId    String          @map("web_source_id") @db.Uuid
+  rank           Int
+  score          Float?
+  snippet        String          @default("")
+  publishedDate  String?         @map("published_date")
+  ownership      SourceOwnership @default(THIRD_PARTY)
+  ownerBrandId   String?         @map("owner_brand_id") @db.Uuid
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz
+
+  searchRun      SearchRun       @relation(fields: [searchRunId], references: [id], onDelete: Cascade)
+  webSource      WebSource       @relation(fields: [webSourceId], references: [id])
+  ownerBrand     Brand?          @relation(fields: [ownerBrandId], references: [id], onDelete: SetNull)
+  mentions       BrandMention[]
+
+  @@unique([searchRunId, rank])
+  @@index([organizationId, webSourceId])
+  @@map("search_results")
+}
+
+// ============================================================================
+// NLP Outputs & Model Registry
+// ============================================================================
+
+model BrandMention {
+  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId   String            @map("organization_id") @db.Uuid
+  brandId          String            @map("brand_id") @db.Uuid
+  aliasId          String?           @map("alias_id") @db.Uuid
+  sourceType       MentionSourceType @map("source_type")
+  aiResponseId     String?           @map("ai_response_id") @db.Uuid
+  searchResultId   String?           @map("search_result_id") @db.Uuid
+  matchedText      String            @map("matched_text")
+  charStart        Int               @map("char_start")
+  charEnd          Int               @map("char_end")
+  sentenceText     String            @map("sentence_text")
+  contextText      String            @map("context_text")
+  matchType        MatchType         @map("match_type")
+  confidence       Float
+  isAccepted       Boolean           @default(true) @map("is_accepted")
+  extractorVersion String            @default("v1") @map("extractor_version")
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz
+
+  brand            Brand             @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  aiResponse       AiResponse?       @relation(fields: [aiResponseId], references: [id], onDelete: Cascade)
+  searchResult     SearchResult?     @relation(fields: [searchResultId], references: [id], onDelete: Cascade)
+  predictions      SentimentPrediction[]
+
+  @@index([organizationId, brandId])
+  @@index([aiResponseId])
+  @@map("brand_mentions")
+}
+
+model ModelVersion {
+  id                 String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  task               ModelTask
+  name               String
+  version            String
+  kind               ModelKind
+  baseModel          String      @map("base_model")
+  artifactPath       String?     @map("artifact_path")
+  artifactSha256     String?     @map("artifact_sha256")
+  labelMap           Json        @map("label_map")
+  inputFormatVersion Int         @default(1) @map("input_format_version")
+  metrics            Json        @default("{}")
+  baselineComparison Json?       @map("baseline_comparison")
+  status             ModelStatus @default(STAGED)
+  activatedAt        DateTime?   @map("activated_at") @db.Timestamptz
+  activatedBy        String?     @map("activated_by") @db.Uuid
+  createdAt          DateTime    @default(now()) @map("created_at") @db.Timestamptz
+
+  predictions        SentimentPrediction[]
+
+  @@unique([task, name, version])
+  @@map("model_versions")
+}
+
+model SentimentPrediction {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  brandMentionId String         @map("brand_mention_id") @db.Uuid
+  modelVersionId String         @map("model_version_id") @db.Uuid
+  aspect         Aspect         @default(GENERAL)
+  label          SentimentLabel
+  probabilities  Json
+  confidence     Float
+  inputTextHash  String         @map("input_text_hash")
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz
+
+  brandMention   BrandMention   @relation(fields: [brandMentionId], references: [id], onDelete: Cascade)
+  modelVersion   ModelVersion   @relation(fields: [modelVersionId], references: [id])
+
+  @@unique([brandMentionId, aspect, modelVersionId])
+  @@index([organizationId, modelVersionId, label])
+  @@map("sentiment_predictions")
+}
+
+model AnnotationExport {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  createdBy      String       @map("created_by") @db.Uuid
+  sampleCount    Int          @map("sample_count")
+  strategy       Json         @default("{}")
+  fileSha256     String       @map("file_sha256")
+  mentionIds     String[]     @default([]) @map("mention_ids") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@map("annotation_exports")
+}
+
+// ============================================================================
+// Opportunities & Content Studio
+// ============================================================================
+
+model Opportunity {
+  id              String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId  String                @map("organization_id") @db.Uuid
+  type            OpportunityType
+  subjectKey      String                @map("subject_key")
+  promptId        String?               @map("prompt_id") @db.Uuid
+  topicId         String?               @map("topic_id") @db.Uuid
+  domain          String?
+  title           String
+  summary         String
+  score           Float
+  scoreBreakdown  Json                  @map("score_breakdown")
+  scoringVersion  Int                   @default(1) @map("scoring_version")
+  status          OpportunityStatus     @default(NEW)
+  dismissedReason String?               @map("dismissed_reason")
+  lastScoredAt    DateTime              @default(now()) @map("last_scored_at") @db.Timestamptz
+  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime              @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization    Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  prompt          Prompt?               @relation(fields: [promptId], references: [id], onDelete: SetNull)
+  evidence        OpportunityEvidence[]
+  reviews         OpportunityReview[]
+  briefs          ContentBrief[]
+
+  @@unique([organizationId, type, subjectKey])
+  @@index([organizationId, status, score(sort: Desc)])
+  @@map("opportunities")
+}
+
+model OpportunityEvidence {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  opportunityId  String       @map("opportunity_id") @db.Uuid
+  evidenceType   EvidenceType @map("evidence_type")
+  aiResponseId   String?      @map("ai_response_id") @db.Uuid
+  searchResultId String?      @map("search_result_id") @db.Uuid
+  brandMentionId String?      @map("brand_mention_id") @db.Uuid
+  excerpt        String
+  metadata       Json         @default("{}")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  opportunity    Opportunity  @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+
+  @@index([opportunityId])
+  @@map("opportunity_evidence")
+}
+
+model OpportunityReview {
+  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  opportunityId  String            @map("opportunity_id") @db.Uuid
+  actorId        String            @map("actor_id") @db.Uuid
+  fromStatus     OpportunityStatus @map("from_status")
+  toStatus       OpportunityStatus @map("to_status")
+  note           String            @default("")
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz
+
+  opportunity    Opportunity       @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  actor          User              @relation(fields: [actorId], references: [id])
+
+  @@index([opportunityId, createdAt])
+  @@map("opportunity_reviews")
+}
+
+model ContentBrief {
+  id               String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId   String                @map("organization_id") @db.Uuid
+  opportunityId    String?               @map("opportunity_id") @db.Uuid
+  personaId        String?               @map("persona_id") @db.Uuid
+  title            String
+  status           BriefStatus           @default(DRAFT)
+  currentVersionNo Int                   @default(1) @map("current_version_no")
+  evidencePack     Json                  @default("{}") @map("evidence_pack")
+  createdBy        String                @map("created_by") @db.Uuid
+  approvedBy       String?               @map("approved_by") @db.Uuid
+  approvedAt       DateTime?             @map("approved_at") @db.Timestamptz
+  createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime              @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization     Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  opportunity      Opportunity?          @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
+  versions         ContentBriefVersion[]
+
+  @@index([organizationId, status])
+  @@map("content_briefs")
+}
+
+model ContentBriefVersion {
+  id                 String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  briefId            String       @map("brief_id") @db.Uuid
+  versionNo          Int          @map("version_no")
+  content            Json         @default("{}")
+  generationModel    String?      @map("generation_model")
+  validationWarnings Json         @default("[]") @map("validation_warnings")
+  createdBy          String       @map("created_by") @db.Uuid
+  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  brief              ContentBrief @relation(fields: [briefId], references: [id], onDelete: Cascade)
+
+  @@unique([briefId, versionNo])
+  @@map("content_brief_versions")
+}
+
+// ============================================================================
+// Website GEO Audit (P0 Basic Structured Audit)
+// ============================================================================
+
+model SiteAudit {
+  id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  brandId       String         @map("brand_id") @db.Uuid
+  rootUrl       String         @map("root_url")
+  status        AuditStatus    @default(QUEUED)
+  maxPages      Int            @default(25) @map("max_pages")
+  pagesCrawled  Int            @default(0) @map("pages_crawled")
+  pagesSkipped  Json           @default("{}") @map("pages_skipped")
+  summaryScores Json           @default("{}") @map("summary_scores")
+  startedAt     DateTime?      @map("started_at") @db.Timestamptz
+  finishedAt    DateTime?      @map("finished_at") @db.Timestamptz
+  error         String?
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  brand         Brand          @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  pages         AuditPage[]
+  findings      AuditFinding[]
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@map("site_audits")
+}
+
+model AuditPage {
+  id               String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId   String         @map("organization_id") @db.Uuid
+  siteAuditId      String         @map("site_audit_id") @db.Uuid
+  url              String
+  statusCode       Int            @map("status_code")
+  contentType      String         @default("") @map("content_type")
+  depth            Int            @default(0)
+  title            String         @default("")
+  metaDescription  String         @default("") @map("meta_description")
+  h1Count          Int            @default(0) @map("h1_count")
+  headings         Json           @default("[]")
+  wordCount        Int            @default(0) @map("word_count")
+  jsonldTypes      String[]       @default([]) @map("jsonld_types")
+  internalLinksOut Int            @default(0) @map("internal_links_out")
+  lastModified     String?        @map("last_modified")
+  fetchedAt        DateTime       @default(now()) @map("fetched_at") @db.Timestamptz
+  contentHash      String         @default("") @map("content_hash")
+  textExcerpt      String         @default("") @map("text_excerpt")
+
+  siteAudit        SiteAudit      @relation(fields: [siteAuditId], references: [id], onDelete: Cascade)
+  findings         AuditFinding[]
+
+  @@unique([siteAuditId, url])
+  @@map("audit_pages")
+}
+
+model AuditFinding {
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  siteAuditId    String        @map("site_audit_id") @db.Uuid
+  auditPageId    String?       @map("audit_page_id") @db.Uuid
+  code           String
+  category       AuditCategory
+  severity       AuditSeverity
+  message        String
+  recommendation String
+  evidence       Json          @default("{}")
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz
+
+  siteAudit      SiteAudit     @relation(fields: [siteAuditId], references: [id], onDelete: Cascade)
+  auditPage      AuditPage?    @relation(fields: [auditPageId], references: [id], onDelete: Cascade)
+
+  @@index([siteAuditId, severity])
+  @@map("audit_findings")
+}
+
+// ============================================================================
+// Operations: Usage & Audit Log
+// ============================================================================
+
+model UsageRecord {
+  id               String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId   String       @map("organization_id") @db.Uuid
+  provider         ProviderName
+  operation        String
+  model            String?
+  units            Int          @default(1)
+  promptTokens     Int          @default(0) @map("prompt_tokens")
+  completionTokens Int          @default(0) @map("completion_tokens")
+  costUsd          Float        @default(0) @map("cost_usd")
+  referenceId      String?      @map("reference_id") @db.Uuid
+  status           String
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, provider, createdAt])
+  @@map("usage_records")
+}
+
+model AuditEvent {
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String?       @map("organization_id") @db.Uuid
+  actorUserId    String?       @map("actor_user_id") @db.Uuid
+  action         String
+  targetType     String        @map("target_type")
+  targetId       String?       @map("target_id")
+  metadata       Json          @default("{}")
+  ip             String?
+  userAgent      String?       @map("user_agent")
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz
+
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  actor          User?         @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@index([actorUserId])
+  @@map("audit_events")
+}

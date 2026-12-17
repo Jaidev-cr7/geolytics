@@ -28,6 +28,13 @@ It helps teams measure how their brand and competitors appear in **controlled LL
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for detailed architecture, database ER design, and metric definitions.
 
+### Service Interaction Flow
+
+1. **React Frontend (`apps/web`) → Nginx → Express API (`apps/api`):** The browser loads the React SPA served by Nginx on port `8080`, which reverse-proxies `/api/v1/*` requests to the Express API over the internal Docker network with session-cookie and CSRF authentication.
+2. **Express API (`apps/api`) → PostgreSQL & Redis:** The API handles tenant-scoped CRUD, auth/RBAC, analytics queries, and enqueues asynchronous jobs (LLM benchmarks, Tavily searches, mention analysis, opportunity detection, website audits) onto BullMQ queues backed by Redis.
+3. **BullMQ Worker (`apps/api`) → External Providers & FastAPI ML Service (`ml-service`):** The worker executes queued OpenRouter and Tavily calls with budget/rate controls, persists raw observations to PostgreSQL, and calls the internal FastAPI ML service (`http://ml-service:8000` with `X-Internal-Token`) for entity extraction, aspect detection, embeddings, and 4-class sentiment inference using the active model.
+4. **FastAPI ML Service (`ml-service`) → Persistent `ml_artifacts` Volume:** Runs CPU-only PyTorch/Transformers inference inside the internal Docker network, loads staged Safetensors checkpoints from `/artifacts/sentiment/`, persists the active model pointer in `/artifacts/sentiment/active_model.json`, and retains `distilbert-baseline (baseline-v1)` as a built-in fallback.
+
 | Layer | Stack | Role |
 |---|---|---|
 | **Frontend (`apps/web`)** | React 18, TypeScript, Vite, Tailwind CSS, TanStack Query, React Router, Recharts, Nginx | Multi-tenant SPA served on `http://localhost:8080` |
@@ -118,26 +125,47 @@ Expected readiness response:
 
 ## Custom ML Model Integration & Inference Architecture
 
-GEOlytics ships with a pretrained 3-class DistilBERT baseline (`distilbert-baseline`, version `baseline-v1`, backed by `lxyuan/distilbert-base-multilingual-cased-sentiments-student`) paired with a documented probability-threshold mixed-sentiment rule (`apply_mixed_rule`). It also supports importing and hot-swapping a custom 4-class DistilBERT checkpoint fine-tuned on your workspace's domain data.
+GEOlytics currently integrates **`geolytics-aspect-sentiment` (`v1.0.0`)** as its active four-class sentiment model (`Positive`, `Negative`, `Neutral`, and `Mixed`), while preserving the pretrained 3-class DistilBERT baseline (`distilbert-baseline`, version `baseline-v1`, backed by `lxyuan/distilbert-base-multilingual-cased-sentiments-student` + `apply_mixed_rule`) as a hot-swappable fallback.
+
+### Model Training & Dataset Overview
+- **Base architecture:** `distilbert-base-uncased` (`DistilBertForSequenceClassification`, 4-class head).
+- **Training dataset:** 1,268 target-aware sentiment annotations generated through an LLM-assisted annotation workflow across OpenRouter benchmark observations and Tavily web-search evidence, split into grouped stratified train/validation/test sets (`861` train / `198` validation / `209` test) to prevent passage and source leakage.
+- **Training environment & export:** Fine-tuned on a Google Colab GPU runtime with class-weighted cross-entropy and post-hoc temperature scaling (`calibration_temperature = 1.2102`), then exported as a Safetensors-only model archive (`geolytics_sentiment_model_v1.0.0.zip`) with SHA-256 checksums, tokenizer files, label map, and evaluation metadata.
+
+### Initial Held-Out Evaluation Results (`n = 209` test samples)
+
+These figures reflect the initial held-out test split evaluation of `geolytics-aspect-sentiment v1.0.0` on the LLM-assisted sentiment annotations. They are reported as initial evaluation results rather than proof of superiority over the baseline or independently verified real-world sentiment accuracy.
+
+| Metric | Value |
+|---|---|
+| Test Samples | `209` |
+| Test Accuracy | `79.90%` |
+| Test Macro-F1 | `0.6798` |
+| Positive F1 | `0.6667` |
+| Negative F1 | `0.7442` |
+| Neutral F1 | `0.8872` |
+| Mixed F1 | `0.4211` |
 
 ### Input Contract (`input_format_version = 1`)
 Training (`ml-training/src/preprocessing.py`) and FastAPI inference (`ml-service/app/sentiment.py`) share the exact same target-conditioned input encoding:
 - `segment_a`: `"{target_brand} | {ASPECT}"`
 - `segment_b`: context text with the first case-insensitive match of `target_brand` wrapped in `<t>...</t>`
 - Canonical 4-class label map: `0: POSITIVE`, `1: NEGATIVE`, `2: NEUTRAL`, `3: MIXED`
-- Optional temperature scaling (`calibration_temperature` from `metadata.json`) applied to logits before softmax.
+- Temperature scaling (`calibration_temperature` from `metadata.json`) applied to logits before softmax.
 
-### Training in Google Colab & Importing into Docker
+### Docker CPU Inference, Import & Activation Workflow
 
-1. **Export candidates:** In GEOlytics (**Settings → ML & Annotations**), export unlabelled brand-mention candidates as CSV and label them (`positive`, `negative`, `neutral`, `mixed`).
-2. **Train on Colab GPU:** Upload `ml-training/` (or a packaged archive) and your labelled dataset to Google Colab (T4 GPU), run `notebooks/geolytics_sentiment_training.ipynb` (or the `ml-training/src/` scripts), and download the exported `geolytics_sentiment_model_<version>.zip`.
+The custom model runs inside `geo-ml-service-1` using CPU-only PyTorch inference (no CUDA required), with staged files and active state persisted on the `ml_artifacts` Docker volume.
+
+1. **Export candidates (for future retraining):** In GEOlytics (**Settings → ML & Annotations**), export unlabelled brand-mention candidates as CSV and annotate them (`positive`, `negative`, `neutral`, `mixed`).
+2. **Train in Google Colab:** Upload `ml-training/` and the annotated dataset to Google Colab (T4 GPU), run `ml-training/notebooks/geolytics_sentiment_training.ipynb` (or the scripts in `ml-training/src/`), and download `geolytics_sentiment_model_<version>.zip`.
 3. **Stage & validate inside `ml-service`:**
    ```bash
    docker cp local-model-artifacts/incoming/geolytics_sentiment_model_v1.0.0.zip geo-ml-service-1:/artifacts/incoming/geolytics_sentiment_model_v1.0.0.zip
    docker exec geo-ml-service-1 python -m app.cli import-model /artifacts/incoming/geolytics_sentiment_model_v1.0.0.zip
    ```
-   The import CLI enforces ZipSlip protection, rejects pickle weights (`.bin`/`.pt`/`.pkl`), verifies SHA-256 `checksums.txt`, checks the `DistilBertForSequenceClassification` architecture allow-list and `input_format_version == 1`, stages files to the persistent `/artifacts/sentiment/<name>-<version>/` volume, and runs an 8-item CPU canary check.
-4. **Activate & persist:** Register/activate the staged model through **Settings → ML & Annotations** (or `POST /api/v1/orgs/:orgId/ml/models/:modelId/activate` as a platform admin). The ML service persists the active model selection to `/artifacts/sentiment/active_model.json` and automatically reloads it on container restart, falling back safely to `distilbert-baseline (baseline-v1)` if the custom artifact is unavailable.
+   The import CLI enforces ZipSlip protection, rejects pickle weights (`.bin`/`.pt`/`.pkl`), verifies SHA-256 `checksums.txt`, checks the `DistilBertForSequenceClassification` architecture allow-list and `input_format_version == 1`, stages files to `/artifacts/sentiment/<name>-<version>/`, and runs an 8-item CPU canary check.
+4. **Activate & persist:** Register and activate the staged model through **Settings → ML & Annotations** (or `POST /api/v1/orgs/:orgId/ml/models/:modelId/activate` as a platform admin). The ML service writes the active model selection to `/artifacts/sentiment/active_model.json` and automatically reloads it on container restart, falling back to `distilbert-baseline (baseline-v1)` if the custom artifact is missing or fails to load.
 
 > Local trained model ZIPs, checkpoints, and private collection exports are excluded from Git via `.gitignore` and stored locally under `local-model-artifacts/` and Docker's `ml_artifacts` volume.
 
@@ -197,5 +225,5 @@ docker compose up -d --build --no-deps ml-service
 - **Free-tier provider quotas:** OpenRouter `:free` models share upstream provider capacity and can return HTTP `429` rate limits; Tavily free accounts are capped at 1,000 credits/month (GEOlytics caches queries for 24h and enforces configurable daily/monthly limits).
 - **Measurement scope:** OpenRouter outputs represent controlled benchmark runs, not consumer AI product rankings; Tavily results represent Tavily's web index, not Google SERP rankings.
 - **Website GEO audit scope:** Performs static HTML analysis on the registered primary brand domain (up to 25 pages, honoring `robots.txt`). Client-side JS rendering and competitor site crawling are not implemented.
-- **Custom sentiment model quality:** Fine-tuned DistilBERT accuracy depends on training label quality and volume. Models trained on automatically generated LLM pseudo-labels rather than human-verified ground truth should be treated as provisional, and single-sentence opposing-polarity brand comparisons remain challenging (especially for the minority `MIXED` class).
+- **Custom sentiment model evaluation scope:** `geolytics-aspect-sentiment v1.0.0` was trained and initially evaluated on 1,268 LLM-assisted sentiment annotations rather than independently audited labels. Single-sentence opposing-polarity brand comparisons remain challenging (especially for the minority `Mixed` class, initial F1 `0.4211`).
 - **Non-blocking warning:** `ml-service` logs a Pydantic v2 `UserWarning` for the `model_version` field on `SentimentRequest` due to Pydantic's `model_` protected namespace; inference is unaffected.

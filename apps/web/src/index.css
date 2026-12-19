@@ -1,3 +1,196 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    --geo-bg: #09090b;
+    --geo-surface: #111114;
+    --geo-surface-2: #18181c;
+    --geo-border: #232329;
+    --geo-text: #f4f4f6;
+    --geo-text-muted: #a1a1aa;
+    --geo-accent: #8b5cf6;
+  }
+
+  *,
+  ::before,
+  ::after {
+    border-color: #232329;
+  }
+
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background-color: var(--geo-bg);
+    color: var(--geo-text);
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  input,
+  select,
+  textarea {
+    background-color: #141418;
+    border-color: #27272e;
+    color: #f4f4f6;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: #71717a;
+  }
+
+  input:focus,
+  select:focus,
+  textarea:focus {
+    outline: none;
+    border-color: #8b5cf6;
+    box-shadow: 0 0 0 1px #8b5cf6;
+  }
+
+  option {
+    background-color: #111114;
+    color: #f4f4f6;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Cohesive matte-black surface & typography mapping across all workspace views */
+.bg-white {
+  background-color: #111114 !important;
+}
+.bg-slate-50,
+.bg-slate-50\/50 {
+  background-color: #0e0e11 !important;
+}
+.bg-slate-100 {
+  background-color: #18181c !important;
+}
+.bg-slate-200 {
+  background-color: #232329 !important;
+}
+.bg-slate-900 {
+  background-color: #27272e !important;
+}
+.hover\:bg-slate-50:hover,
+.hover\:bg-slate-100:hover,
+.hover\:bg-slate-200:hover {
+  background-color: #1c1c22 !important;
+}
+
+.border-slate-100,
+.border-slate-200,
+.border-slate-300,
+.divide-slate-200 > :not([hidden]) ~ :not([hidden]),
+.divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #232329 !important;
+}
+
+.text-slate-900,
+.text-slate-800 {
+  color: #f4f4f6 !important;
+}
+.text-slate-700 {
+  color: #d4d4d8 !important;
+}
+.text-slate-600 {
+  color: #a1a1aa !important;
+}
+.text-slate-500,
+.text-slate-400 {
+  color: #71717a !important;
+}
+
+/* Restrained violet accent mapping (no gradients, no neon glow) */
+.bg-indigo-600 {
+  background-color: #7c3aed !important;
+}
+.hover\:bg-indigo-700:hover {
+  background-color: #6d28d9 !important;
+}
+.text-indigo-600,
+.text-indigo-700 {
+  color: #a78bfa !important;
+}
+.bg-indigo-50,
+.bg-indigo-100 {
+  background-color: rgba(139, 92, 246, 0.14) !important;
+}
+.text-indigo-800 {
+  color: #c4b5fd !important;
+}
+.border-indigo-200 {
+  border-color: rgba(139, 92, 246, 0.28) !important;
+}
+
+/* Muted dark semantic alert surfaces */
+.bg-amber-50,
+.bg-amber-100 {
+  background-color: rgba(245, 158, 11, 0.1) !important;
+}
+.border-amber-200 {
+  border-color: rgba(245, 158, 11, 0.28) !important;
+}
+.text-amber-900,
+.text-amber-800 {
+  color: #fcd34d !important;
+}
+
+.bg-red-50 {
+  background-color: rgba(239, 68, 68, 0.1) !important;
+}
+.border-red-200 {
+  border-color: rgba(239, 68, 68, 0.28) !important;
+}
+.text-red-700,
+.text-red-800 {
+  color: #fca5a5 !important;
+}
+
+.bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.1) !important;
+}
+.border-emerald-200 {
+  border-color: rgba(16, 185, 129, 0.28) !important;
+}
+.text-emerald-700,
+.text-emerald-800 {
+  color: #6ee7b7 !important;
+}
+
+.bg-sky-50,
+.bg-sky-50\/40 {
+  background-color: rgba(14, 165, 233, 0.08) !important;
+}
+.border-sky-200 {
+  border-color: rgba(14, 165, 233, 0.24) !important;
+}
+.text-sky-900,
+.text-sky-800 {
+  color: #7dd3fc !important;
+}
+
+/* Subtle dark scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #09090b;
+}
+::-webkit-scrollbar-thumb {
+  background: #27272e;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3f3f46;
+}

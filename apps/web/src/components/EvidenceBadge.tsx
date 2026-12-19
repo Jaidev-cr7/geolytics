@@ -1,12 +1,12 @@
 import { EVIDENCE_METADATA, type EvidenceType } from '@geolytics/shared';
 
 const BADGE_STYLES: Record<EvidenceType, string> = {
-  LLM_BENCHMARK: 'bg-indigo-50 text-indigo-800 border-indigo-200',
-  PROVIDER_CITATION: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-  MODEL_STATED_URL: 'bg-amber-50 text-amber-900 border-amber-200',
-  WEB_SEARCH: 'bg-sky-50 text-sky-800 border-sky-200',
-  DERIVED_ESTIMATE: 'bg-purple-50 text-purple-800 border-purple-200',
-  EXTERNAL_AI_SEARCH: 'bg-slate-100 text-slate-600 border-slate-200',
+  LLM_BENCHMARK: 'bg-[#8B5CF6]/12 text-[#C4B5FD] border-[#8B5CF6]/30',
+  PROVIDER_CITATION: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25',
+  MODEL_STATED_URL: 'bg-amber-500/10 text-amber-300 border-amber-500/25',
+  WEB_SEARCH: 'bg-sky-500/10 text-sky-300 border-sky-500/25',
+  DERIVED_ESTIMATE: 'bg-zinc-800 text-zinc-300 border-zinc-700',
+  EXTERNAL_AI_SEARCH: 'bg-zinc-900 text-zinc-400 border-zinc-800',
 };
 
 export function EvidenceBadge({
@@ -20,10 +20,10 @@ export function EvidenceBadge({
   return (
     <span
       title={`${meta.description} ${meta.disclaimer}`}
-      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium ${BADGE_STYLES[type]}`}
+      className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border px-2 py-0.5 text-[11px] font-medium tracking-tight ${BADGE_STYLES[type]}`}
     >
       <span>{meta.shortLabel}</span>
-      {model ? <span className="opacity-75">· {model}</span> : null}
+      {model ? <span className="font-mono text-[10px] opacity-80">· {model}</span> : null}
     </span>
   );
 }
@@ -40,12 +40,14 @@ export function SampleSize({
   const low = n < min;
   return (
     <span
-      className={`inline-flex items-center rounded px-2 py-0.5 text-xs font-medium ${
-        low ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-700'
+      className={`inline-flex items-center rounded border px-2 py-0.5 font-mono text-[11px] tabular-nums ${
+        low
+          ? 'border-amber-500/25 bg-amber-500/10 text-amber-300'
+          : 'border-[#27272E] bg-[#18181C] text-[#A1A1AA]'
       }`}
     >
-      n = {n} {unit}
-      {low ? ` (insufficient data; min ${min})` : ''}
+      n={n} {unit}
+      {low ? ` · min ${min}` : ''}
     </span>
   );
 }

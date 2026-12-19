@@ -106,11 +106,11 @@ export function TrendsPage() {
               key={g}
               type="button"
               onClick={() => setGranularity(g)}
-              className={`rounded px-3 py-1.5 capitalize font-medium ${
+              className={`rounded px-3 py-1.5 font-medium ${
                 granularity === g ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-200'
               }`}
             >
-              {g}ly
+              {g === 'day' ? 'Daily' : 'Weekly'}
             </button>
           ))}
         </div>

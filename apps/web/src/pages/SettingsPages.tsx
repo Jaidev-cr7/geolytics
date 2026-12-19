@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { EVIDENCE_METADATA, EVIDENCE_TYPES } from '@geolytics/shared';
 import { apiFetch } from '../lib/api';
 
@@ -161,7 +161,13 @@ export function MlSettingsPage() {
                 </div>
                 <div className="text-xs text-slate-500">Base: {m.baseModel}</div>
               </div>
-              <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700">
+              <span
+                className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${
+                  m.status === 'ACTIVE'
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                    : 'border-[#27272E] bg-[#18181C] text-[#A1A1AA]'
+                }`}
+              >
                 {m.status}
               </span>
             </div>
@@ -175,7 +181,12 @@ export function MlSettingsPage() {
 export function MethodologyPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-6 p-6">
-      <h1 className="text-2xl font-bold text-slate-900">GEOlytics Measurement Methodology &amp; Limitations</h1>
+      <div>
+        <Link to="/" className="text-xs font-medium text-[#A78BFA] hover:text-[#C4B5FD]">
+          ← Back to workspace
+        </Link>
+        <h1 className="mt-2 text-2xl font-bold text-slate-900">GEOlytics Measurement Methodology &amp; Limitations</h1>
+      </div>
       <p className="text-sm text-slate-600">
         GEOlytics strictly separates controlled LLM benchmark observations from independent web-search evidence. It never fabricates AI citations, consumer search rankings, or search-volume numbers.
       </p>

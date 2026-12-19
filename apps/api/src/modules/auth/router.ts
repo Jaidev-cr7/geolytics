@@ -120,11 +120,13 @@ authRouter.post(
         req,
       });
 
+      const isPlatformAdmin = getEnv().PLATFORM_ADMIN_EMAILS.includes(result.user.email.toLowerCase());
       res.status(201).json({
         user: {
           id: result.user.id,
           email: result.user.email,
           name: result.user.name,
+          isPlatformAdmin,
         },
         activeOrgId: result.org.id,
         organizations: [
@@ -221,8 +223,9 @@ authRouter.post(
         req,
       });
 
+      const isPlatformAdmin = getEnv().PLATFORM_ADMIN_EMAILS.includes(user.email.toLowerCase());
       res.json({
-        user: { id: user.id, email: user.email, name: user.name },
+        user: { id: user.id, email: user.email, name: user.name, isPlatformAdmin },
         activeOrgId,
         organizations: user.memberships.map((m) => ({
           id: m.organization.id,
@@ -258,11 +261,13 @@ authRouter.get('/me', requireAuth, async (req, res, next) => {
       include: { organization: true },
       orderBy: { joinedAt: 'asc' },
     });
+    const isPlatformAdmin = getEnv().PLATFORM_ADMIN_EMAILS.includes(req.auth!.email.toLowerCase());
     res.json({
       user: {
         id: req.auth!.userId,
         email: req.auth!.email,
         name: req.auth!.name,
+        isPlatformAdmin,
       },
       activeOrgId: req.auth!.activeOrgId ?? memberships[0]?.organizationId ?? null,
       organizations: memberships.map((m) => ({

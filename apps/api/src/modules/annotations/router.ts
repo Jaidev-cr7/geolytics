@@ -31,6 +31,7 @@ function csvEscape(val: unknown): string {
 mlAdminRouter.post(
   '/annotations/export',
   requireRole('ADMIN'),
+  requirePlatformAdmin,
   validateBody(annotationExportSchema),
   async (req, res, next) => {
     try {
@@ -160,7 +161,7 @@ mlAdminRouter.post(
   },
 );
 
-mlAdminRouter.get('/annotations/exports', requireRole('ADMIN'), async (req, res, next) => {
+mlAdminRouter.get('/annotations/exports', requireRole('ADMIN'), requirePlatformAdmin, async (req, res, next) => {
   try {
     const exports = await prisma.annotationExport.findMany({
       where: { organizationId: req.org!.orgId },
@@ -173,7 +174,7 @@ mlAdminRouter.get('/annotations/exports', requireRole('ADMIN'), async (req, res,
   }
 });
 
-mlAdminRouter.get('/ml/models', requireRole('ADMIN'), async (_req, res, next) => {
+mlAdminRouter.get('/ml/models', requireRole('ADMIN'), requirePlatformAdmin, async (_req, res, next) => {
   try {
     const [dbModels, serviceInfo] = await Promise.all([
       prisma.modelVersion.findMany({

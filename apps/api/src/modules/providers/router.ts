@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { getEnv } from '../../config/env.js';
 import { prisma } from '../../lib/db.js';
+import { requirePlatformAdmin, requireRole } from '../../middleware/require-role.js';
 import { budgetManager } from './budget.js';
 
 export const providersRouter = Router({ mergeParams: true });
@@ -17,7 +18,7 @@ providersRouter.get('/models', async (_req, res, next) => {
   }
 });
 
-providersRouter.get('/providers/status', async (_req, res, next) => {
+providersRouter.get('/providers/status', requireRole('ADMIN'), requirePlatformAdmin, async (_req, res, next) => {
   try {
     const env = getEnv();
     const budgets = await budgetManager.getStatus();
@@ -33,7 +34,7 @@ providersRouter.get('/providers/status', async (_req, res, next) => {
   }
 });
 
-providersRouter.get('/usage', async (req, res, next) => {
+providersRouter.get('/usage', requireRole('ADMIN'), requirePlatformAdmin, async (req, res, next) => {
   try {
     const orgId = req.org!.orgId;
     const records = await prisma.usageRecord.findMany({

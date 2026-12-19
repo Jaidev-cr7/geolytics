@@ -12,7 +12,11 @@ import { mlClient } from '../ml/client.js';
 export const mlAdminRouter = Router({ mergeParams: true });
 
 function csvEscape(val: unknown): string {
-  const s = val === null || val === undefined ? '' : String(val);
+  let s = val === null || val === undefined ? '' : String(val);
+  // Neutralize spreadsheet formula injection (=, +, -, @, tab, CR) except plain numeric literals
+  if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) {
+    s = `'${s}`;
+  }
   if (s.includes(',') || s.includes('"') || s.includes('\n') || s.includes('\r')) {
     return `"${s.replace(/"/g, '""')}"`;
   }

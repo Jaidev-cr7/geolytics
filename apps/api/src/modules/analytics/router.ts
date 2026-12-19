@@ -10,6 +10,67 @@ import {
 
 export const analyticsRouter = Router({ mergeParams: true });
 
+function parseDateBound(dateStr: string, bound: 'start' | 'end'): Date {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    return new Date(`${dateStr}T${bound === 'end' ? '23:59:59.999' : '00:00:00.000'}Z`);
+  }
+  return new Date(dateStr);
+}
+
+async function resolveSentimentModelForOrg(
+  orgId: string,
+  requestedModelVersionId?: string,
+): Promise<{
+  activeModel: { id: string; name: string; version: string; kind: string } | null;
+  displayedModel: { id: string; name: string; version: string; kind: string } | null;
+  warning: string | null;
+}> {
+  const activeModel = await prisma.modelVersion.findFirst({
+    where: { task: 'SENTIMENT', status: 'ACTIVE' },
+    select: { id: true, name: true, version: true, kind: true },
+  });
+
+  if (requestedModelVersionId) {
+    const requested = await prisma.modelVersion.findFirst({
+      where: { id: requestedModelVersionId, task: 'SENTIMENT' },
+      select: { id: true, name: true, version: true, kind: true },
+    });
+    return { activeModel, displayedModel: requested ?? activeModel, warning: null };
+  }
+
+  if (!activeModel) {
+    return { activeModel: null, displayedModel: null, warning: null };
+  }
+
+  const activeCount = await prisma.sentimentPrediction.count({
+    where: { organizationId: orgId, modelVersionId: activeModel.id },
+  });
+  if (activeCount > 0) {
+    return { activeModel, displayedModel: activeModel, warning: null };
+  }
+
+  // Fallback to the latest sentiment model version that has predictions for this org,
+  // with an explicit warning so historical predictions are never misattributed to the active model.
+  const latestWithPreds = await prisma.sentimentPrediction.findFirst({
+    where: { organizationId: orgId },
+    orderBy: { createdAt: 'desc' },
+    select: {
+      modelVersion: { select: { id: true, name: true, version: true, kind: true } },
+    },
+  });
+
+  if (latestWithPreds?.modelVersion) {
+    const dm = latestWithPreds.modelVersion;
+    return {
+      activeModel,
+      displayedModel: dm,
+      warning: `Active model ${activeModel.name} (${activeModel.version}) has no scored predictions for this workspace yet; showing historical predictions from ${dm.name} (${dm.version}).`,
+    };
+  }
+
+  return { activeModel, displayedModel: activeModel, warning: null };
+}
+
 async function loadObservationsAndBrands(
   orgId: string,
   query: Record<string, unknown>,
@@ -33,8 +94,8 @@ async function loadObservationsAndBrands(
         ...(filter.from || filter.to
           ? {
               runDate: {
-                ...(filter.from ? { gte: new Date(filter.from) } : {}),
-                ...(filter.to ? { lte: new Date(filter.to) } : {}),
+                ...(filter.from ? { gte: parseDateBound(filter.from, 'start') } : {}),
+                ...(filter.to ? { lte: parseDateBound(filter.to, 'end') } : {}),
               },
             }
           : {}),
@@ -68,23 +129,22 @@ analyticsRouter.get('/overview', async (req, res, next) => {
     const metrics = computeBenchmarkMetrics(observations, brands);
     const primaryBrand = brands.find((b) => b.kind === 'PRIMARY') ?? null;
 
-    // Independent Tavily web search summary (never pooled with LLM_BENCHMARK)
-    const searchRuns = await prisma.searchRun.findMany({
-      where: { organizationId: orgId, status: 'SUCCEEDED' },
-      include: { results: { include: { webSource: true } } },
-      orderBy: { createdAt: 'desc' },
-      take: 200,
-    });
-
-    const uniqueSearchPrompts = new Set(searchRuns.map((s) => s.promptId));
-    let ownedVisiblePrompts = 0;
-    const seenOwnedPrompt = new Set<string>();
-    for (const sr of searchRuns) {
-      if (sr.results.some((r) => r.ownership === 'OWNED')) {
-        seenOwnedPrompt.add(sr.promptId);
-      }
-    }
-    ownedVisiblePrompts = seenOwnedPrompt.size;
+    // Independent Tavily web search summary via exact DB aggregation (never pooled with LLM_BENCHMARK)
+    const [searchSummaryRow] = await prisma.$queryRaw<
+      Array<{ total_prompts: bigint; owned_prompts: bigint; total_runs: bigint }>
+    >`
+      SELECT
+        COUNT(DISTINCT sr.prompt_id) AS total_prompts,
+        COUNT(DISTINCT CASE WHEN res.ownership = 'OWNED' THEN sr.prompt_id END) AS owned_prompts,
+        COUNT(DISTINCT sr.id) AS total_runs
+      FROM search_runs sr
+      LEFT JOIN search_results res ON res.search_run_id = sr.id
+      WHERE sr.organization_id = ${orgId}::uuid
+        AND sr.status = 'SUCCEEDED'
+    `;
+    const uniqueSearchPromptCount = Number(searchSummaryRow?.total_prompts ?? 0n);
+    const ownedVisiblePrompts = Number(searchSummaryRow?.owned_prompts ?? 0n);
+    const totalSearchRuns = Number(searchSummaryRow?.total_runs ?? 0n);
 
     const models = Array.from(new Set(observations.map((o) => o.servedModel)));
     const warnings: string[] = [];
@@ -100,10 +160,11 @@ analyticsRouter.get('/overview', async (req, res, next) => {
       metrics,
       webSearchSummary: {
         evidenceType: 'WEB_SEARCH',
-        n: uniqueSearchPrompts.size,
+        n: uniqueSearchPromptCount,
+        totalRuns: totalSearchRuns,
         ownedDomainVisibilityRate:
-          uniqueSearchPrompts.size > 0
-            ? Number((ownedVisiblePrompts / uniqueSearchPrompts.size).toFixed(4))
+          uniqueSearchPromptCount > 0
+            ? Number((ownedVisiblePrompts / uniqueSearchPromptCount).toFixed(4))
             : 0,
       },
       warnings,
@@ -119,23 +180,29 @@ analyticsRouter.get('/competitors', async (req, res, next) => {
     const { observations, brands } = await loadObservationsAndBrands(orgId, req.query as Record<string, unknown>);
     const metrics = computeBenchmarkMetrics(observations, brands);
 
-    // Compute net sentiment per brand from active sentiment model
-    const activeModel = await prisma.modelVersion.findFirst({
-      where: { task: 'SENTIMENT', status: 'ACTIVE' },
-    });
+    // Compute net sentiment per brand strictly on LLM_BENCHMARK mentions (never pooled with WEB_SEARCH)
+    const requestedModelId =
+      typeof req.query.modelVersionId === 'string' && req.query.modelVersionId
+        ? req.query.modelVersionId
+        : undefined;
+    const { activeModel, displayedModel, warning } = await resolveSentimentModelForOrg(orgId, requestedModelId);
     const sentimentByBrand: Record<string, { positive: number; negative: number; neutral: number; mixed: number; netSentiment: number; total: number }> = {};
 
-    if (activeModel) {
-      const preds = await prisma.sentimentPrediction.findMany({
-        where: {
-          organizationId: orgId,
-          modelVersionId: activeModel.id,
-          confidence: { gte: 0.5 },
-        },
-        include: { brandMention: { select: { brandId: true } } },
-      });
-      for (const p of preds) {
-        const bid = p.brandMention.brandId;
+    if (displayedModel) {
+      const rows = await prisma.$queryRaw<
+        Array<{ brand_id: string; label: string; cnt: bigint }>
+      >`
+        SELECT bm.brand_id, sp.label::text AS label, COUNT(*) AS cnt
+        FROM sentiment_predictions sp
+        JOIN brand_mentions bm ON bm.id = sp.brand_mention_id
+        WHERE sp.organization_id = ${orgId}::uuid
+          AND sp.model_version_id = ${displayedModel.id}::uuid
+          AND bm.ai_response_id IS NOT NULL
+        GROUP BY bm.brand_id, sp.label
+      `;
+      for (const row of rows) {
+        const bid = row.brand_id;
+        const cnt = Number(row.cnt);
         const entry = sentimentByBrand[bid] ?? {
           positive: 0,
           negative: 0,
@@ -144,11 +211,11 @@ analyticsRouter.get('/competitors', async (req, res, next) => {
           netSentiment: 0,
           total: 0,
         };
-        if (p.label === 'POSITIVE') entry.positive += 1;
-        else if (p.label === 'NEGATIVE') entry.negative += 1;
-        else if (p.label === 'NEUTRAL') entry.neutral += 1;
-        else if (p.label === 'MIXED') entry.mixed += 1;
-        entry.total += 1;
+        if (row.label === 'POSITIVE') entry.positive += cnt;
+        else if (row.label === 'NEGATIVE') entry.negative += cnt;
+        else if (row.label === 'NEUTRAL') entry.neutral += cnt;
+        else if (row.label === 'MIXED') entry.mixed += cnt;
+        entry.total += cnt;
         entry.netSentiment = Number(((entry.positive - entry.negative) / entry.total).toFixed(4));
         sentimentByBrand[bid] = entry;
       }
@@ -157,7 +224,9 @@ analyticsRouter.get('/competitors', async (req, res, next) => {
     res.json({
       evidenceType: 'LLM_BENCHMARK',
       n: observations.length,
-      sentimentModel: activeModel ? { name: activeModel.name, version: activeModel.version, kind: activeModel.kind } : null,
+      sentimentModel: displayedModel ? { name: displayedModel.name, version: displayedModel.version, kind: displayedModel.kind } : null,
+      activeSentimentModel: activeModel ? { name: activeModel.name, version: activeModel.version, kind: activeModel.kind } : null,
+      warning,
       matrix: metrics.map((m) => ({
         ...m,
         sentiment: sentimentByBrand[m.brandId] ?? null,
@@ -171,49 +240,76 @@ analyticsRouter.get('/competitors', async (req, res, next) => {
 analyticsRouter.get('/sentiment', async (req, res, next) => {
   try {
     const orgId = req.org!.orgId;
-    const activeModel = await prisma.modelVersion.findFirst({
-      where: { task: 'SENTIMENT', status: 'ACTIVE' },
-    });
-    if (!activeModel) {
-      res.json({ evidenceType: 'LLM_BENCHMARK', n: 0, model: null, distribution: [], byAspect: [] });
+    const requestedModelId =
+      typeof req.query.modelVersionId === 'string' && req.query.modelVersionId
+        ? req.query.modelVersionId
+        : undefined;
+    const evidenceFilter =
+      req.query.evidenceType === 'WEB_SEARCH' || req.query.evidenceType === 'ALL'
+        ? req.query.evidenceType
+        : 'LLM_BENCHMARK';
+
+    const { activeModel, displayedModel, warning } = await resolveSentimentModelForOrg(orgId, requestedModelId);
+    if (!displayedModel) {
+      res.json({ evidenceType: evidenceFilter, n: 0, model: null, activeModel: null, warning: null, distribution: [], byAspect: [] });
       return;
     }
 
-    const brandId = typeof req.query.brandId === 'string' && req.query.brandId ? req.query.brandId : undefined;
-    const preds = await prisma.sentimentPrediction.findMany({
-      where: {
-        organizationId: orgId,
-        modelVersionId: activeModel.id,
-        ...(brandId ? { brandMention: { brandId } } : {}),
-      },
-      include: {
-        brandMention: {
-          select: {
-            brandId: true,
-            sentenceText: true,
-            brand: { select: { name: true, kind: true } },
-          },
-        },
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 1000,
-    });
+    const brandId = typeof req.query.brandId === 'string' && req.query.brandId ? req.query.brandId : null;
+
+    // Exact DB aggregation without row-limit truncation; keeps LLM_BENCHMARK and WEB_SEARCH separated
+    const rows =
+      evidenceFilter === 'LLM_BENCHMARK'
+        ? await prisma.$queryRaw<Array<{ label: string; aspect: string; cnt: bigint }>>`
+            SELECT sp.label::text AS label, sp.aspect::text AS aspect, COUNT(*) AS cnt
+            FROM sentiment_predictions sp
+            JOIN brand_mentions bm ON bm.id = sp.brand_mention_id
+            WHERE sp.organization_id = ${orgId}::uuid
+              AND sp.model_version_id = ${displayedModel.id}::uuid
+              AND bm.ai_response_id IS NOT NULL
+              AND (${brandId}::uuid IS NULL OR bm.brand_id = ${brandId}::uuid)
+            GROUP BY sp.label, sp.aspect
+          `
+        : evidenceFilter === 'WEB_SEARCH'
+          ? await prisma.$queryRaw<Array<{ label: string; aspect: string; cnt: bigint }>>`
+              SELECT sp.label::text AS label, sp.aspect::text AS aspect, COUNT(*) AS cnt
+              FROM sentiment_predictions sp
+              JOIN brand_mentions bm ON bm.id = sp.brand_mention_id
+              WHERE sp.organization_id = ${orgId}::uuid
+                AND sp.model_version_id = ${displayedModel.id}::uuid
+                AND bm.ai_response_id IS NULL
+                AND (${brandId}::uuid IS NULL OR bm.brand_id = ${brandId}::uuid)
+              GROUP BY sp.label, sp.aspect
+            `
+          : await prisma.$queryRaw<Array<{ label: string; aspect: string; cnt: bigint }>>`
+              SELECT sp.label::text AS label, sp.aspect::text AS aspect, COUNT(*) AS cnt
+              FROM sentiment_predictions sp
+              JOIN brand_mentions bm ON bm.id = sp.brand_mention_id
+              WHERE sp.organization_id = ${orgId}::uuid
+                AND sp.model_version_id = ${displayedModel.id}::uuid
+                AND (${brandId}::uuid IS NULL OR bm.brand_id = ${brandId}::uuid)
+              GROUP BY sp.label, sp.aspect
+            `;
 
     const counts: Record<string, number> = { POSITIVE: 0, NEGATIVE: 0, NEUTRAL: 0, MIXED: 0 };
     const byAspectMap = new Map<string, Record<string, number>>();
-    for (const p of preds) {
-      counts[p.label] = (counts[p.label] ?? 0) + 1;
-      const asp = byAspectMap.get(p.aspect) ?? { POSITIVE: 0, NEGATIVE: 0, NEUTRAL: 0, MIXED: 0, total: 0 };
-      asp[p.label] = (asp[p.label] ?? 0) + 1;
-      asp.total = (asp.total ?? 0) + 1;
-      byAspectMap.set(p.aspect, asp);
+    let total = 0;
+    for (const row of rows) {
+      const cnt = Number(row.cnt);
+      total += cnt;
+      counts[row.label] = (counts[row.label] ?? 0) + cnt;
+      const asp = byAspectMap.get(row.aspect) ?? { POSITIVE: 0, NEGATIVE: 0, NEUTRAL: 0, MIXED: 0, total: 0 };
+      asp[row.label] = (asp[row.label] ?? 0) + cnt;
+      asp.total = (asp.total ?? 0) + cnt;
+      byAspectMap.set(row.aspect, asp);
     }
 
-    const total = preds.length;
     res.json({
-      evidenceType: 'LLM_BENCHMARK',
+      evidenceType: evidenceFilter,
       n: total,
-      model: { name: activeModel.name, version: activeModel.version, kind: activeModel.kind },
+      model: { name: displayedModel.name, version: displayedModel.version, kind: displayedModel.kind },
+      activeModel: activeModel ? { name: activeModel.name, version: activeModel.version, kind: activeModel.kind } : null,
+      warning,
       distribution: Object.entries(counts).map(([label, count]) => ({
         label,
         count,
@@ -240,17 +336,15 @@ analyticsRouter.get('/formats', async (req, res, next) => {
     }
     const totalAns = observations.length;
 
-    const searchResults = await prisma.searchResult.findMany({
-      where: { organizationId: orgId },
-      include: { webSource: { select: { sourceCategory: true } } },
-      take: 2000,
-    });
-    const srcMap = new Map<string, number>();
-    for (const sr of searchResults) {
-      const cat = sr.webSource.sourceCategory;
-      srcMap.set(cat, (srcMap.get(cat) ?? 0) + 1);
-    }
-    const totalSrc = searchResults.length;
+    const srcRows = await prisma.$queryRaw<Array<{ category: string; cnt: bigint }>>`
+      SELECT ws.source_category::text AS category, COUNT(*) AS cnt
+      FROM search_results sr
+      JOIN web_sources ws ON ws.id = sr.web_source_id
+      WHERE sr.organization_id = ${orgId}::uuid
+      GROUP BY ws.source_category
+      ORDER BY cnt DESC
+    `;
+    const totalSrc = srcRows.reduce((acc, r) => acc + Number(r.cnt), 0);
 
     res.json({
       llmAnswerFormats: {
@@ -265,11 +359,14 @@ analyticsRouter.get('/formats', async (req, res, next) => {
       webSourceCategories: {
         evidenceType: 'WEB_SEARCH',
         n: totalSrc,
-        items: Array.from(srcMap.entries()).map(([category, count]) => ({
-          category,
-          count,
-          share: totalSrc > 0 ? Number((count / totalSrc).toFixed(4)) : 0,
-        })),
+        items: srcRows.map((r) => {
+          const count = Number(r.cnt);
+          return {
+            category: r.category,
+            count,
+            share: totalSrc > 0 ? Number((count / totalSrc).toFixed(4)) : 0,
+          };
+        }),
       },
     });
   } catch (err) {
@@ -280,68 +377,85 @@ analyticsRouter.get('/formats', async (req, res, next) => {
 analyticsRouter.get('/domains', async (req, res, next) => {
   try {
     const orgId = req.org!.orgId;
-    const searchResults = await prisma.searchResult.findMany({
-      where: { organizationId: orgId },
-      include: {
-        webSource: true,
-        searchRun: { select: { promptId: true } },
-      },
-      take: 2000,
-    });
+    const domainRows = await prisma.$queryRaw<
+      Array<{
+        domain: string;
+        cnt: bigint;
+        mean_rank: number;
+        prompt_count: bigint;
+        category: string;
+        ownership: string;
+      }>
+    >`
+      SELECT
+        ws.domain,
+        COUNT(*) AS cnt,
+        ROUND(AVG(sr.rank)::numeric, 2)::float8 AS mean_rank,
+        COUNT(DISTINCT srun.prompt_id) AS prompt_count,
+        MIN(ws.source_category::text) AS category,
+        MIN(sr.ownership::text) AS ownership
+      FROM search_results sr
+      JOIN web_sources ws ON ws.id = sr.web_source_id
+      JOIN search_runs srun ON srun.id = sr.search_run_id
+      WHERE sr.organization_id = ${orgId}::uuid
+      GROUP BY ws.domain
+      ORDER BY cnt DESC
+      LIMIT 200
+    `;
+    const [totalRow] = await prisma.$queryRaw<Array<{ total: bigint }>>`
+      SELECT COUNT(*) AS total FROM search_results WHERE organization_id = ${orgId}::uuid
+    `;
+    const total = Number(totalRow?.total ?? 0n);
 
-    const domainAgg = new Map<
-      string,
-      { count: number; rankSum: number; prompts: Set<string>; category: string; ownership: string }
-    >();
-    for (const sr of searchResults) {
-      const d = sr.webSource.domain;
-      const cur = domainAgg.get(d) ?? {
-        count: 0,
-        rankSum: 0,
-        prompts: new Set<string>(),
-        category: sr.webSource.sourceCategory,
-        ownership: sr.ownership,
-      };
-      cur.count += 1;
-      cur.rankSum += sr.rank;
-      cur.prompts.add(sr.searchRun.promptId);
-      domainAgg.set(d, cur);
-    }
-    const total = searchResults.length;
+    // Separate tables for provider-returned citations vs unverified model-stated URLs
+    const [providerCitationRows, statedCitationRows] = await Promise.all([
+      prisma.$queryRaw<Array<{ domain: string; cnt: bigint }>>`
+        SELECT domain, COUNT(*) AS cnt
+        FROM response_citations
+        WHERE organization_id = ${orgId}::uuid AND evidence_type = 'PROVIDER_CITATION'
+        GROUP BY domain
+        ORDER BY cnt DESC
+        LIMIT 200
+      `,
+      prisma.$queryRaw<Array<{ domain: string; cnt: bigint }>>`
+        SELECT domain, COUNT(*) AS cnt
+        FROM response_citations
+        WHERE organization_id = ${orgId}::uuid AND evidence_type = 'MODEL_STATED_URL'
+        GROUP BY domain
+        ORDER BY cnt DESC
+        LIMIT 200
+      `,
+    ]);
 
-    // Separate table for unverified model-stated domains
-    const statedCitations = await prisma.responseCitation.findMany({
-      where: { organizationId: orgId, evidenceType: 'MODEL_STATED_URL' },
-      select: { domain: true, url: true },
-      take: 1000,
-    });
-    const statedMap = new Map<string, number>();
-    for (const c of statedCitations) {
-      statedMap.set(c.domain, (statedMap.get(c.domain) ?? 0) + 1);
-    }
+    const providerTotal = providerCitationRows.reduce((acc, r) => acc + Number(r.cnt), 0);
+    const statedTotal = statedCitationRows.reduce((acc, r) => acc + Number(r.cnt), 0);
 
     res.json({
       webSearchDomains: {
         evidenceType: 'WEB_SEARCH',
         n: total,
-        items: Array.from(domainAgg.entries())
-          .map(([domain, agg]) => ({
-            domain,
-            count: agg.count,
-            share: total > 0 ? Number((agg.count / total).toFixed(4)) : 0,
-            meanRank: Number((agg.rankSum / agg.count).toFixed(2)),
-            promptCount: agg.prompts.size,
-            category: agg.category,
-            ownership: agg.ownership,
-          }))
-          .sort((a, b) => b.count - a.count),
+        items: domainRows.map((r) => {
+          const count = Number(r.cnt);
+          return {
+            domain: r.domain,
+            count,
+            share: total > 0 ? Number((count / total).toFixed(4)) : 0,
+            meanRank: Number(r.mean_rank),
+            promptCount: Number(r.prompt_count),
+            category: r.category,
+            ownership: r.ownership,
+          };
+        }),
+      },
+      providerCitationDomains: {
+        evidenceType: 'PROVIDER_CITATION',
+        n: providerTotal,
+        items: providerCitationRows.map((r) => ({ domain: r.domain, count: Number(r.cnt) })),
       },
       modelStatedDomains: {
         evidenceType: 'MODEL_STATED_URL',
-        n: statedCitations.length,
-        items: Array.from(statedMap.entries())
-          .map(([domain, count]) => ({ domain, count }))
-          .sort((a, b) => b.count - a.count),
+        n: statedTotal,
+        items: statedCitationRows.map((r) => ({ domain: r.domain, count: Number(r.cnt) })),
       },
     });
   } catch (err) {

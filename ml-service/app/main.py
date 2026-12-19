@@ -28,8 +28,13 @@ ACTIVE_MODEL_STATE_FILE = ARTIFACTS_DIR / "sentiment" / "active_model.json"
 
 
 def _load_staged_custom_model(name: str, version: str) -> None:
-    safe_dir = f"{name}-{version}".replace("/", "_")
-    target_dir = ARTIFACTS_DIR / "sentiment" / safe_dir
+    if ".." in name or ".." in version or "/" in name or "/" in version or "\\" in name or "\\" in version:
+        raise FileNotFoundError("Invalid model name or version")
+    sentiment_root = (ARTIFACTS_DIR / "sentiment").resolve()
+    safe_dir = f"{name}-{version}"
+    target_dir = (sentiment_root / safe_dir).resolve()
+    if target_dir.parent != sentiment_root:
+        raise FileNotFoundError("Invalid staged model path")
     if not (target_dir / "model" / "model.safetensors").exists():
         raise FileNotFoundError(f"Staged model artifact not found at {target_dir}")
 

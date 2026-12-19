@@ -31,6 +31,7 @@ coverage/
 # Database dumps & local DB files
 backups/
 *.dump
+*.dump.tmp
 *.sql.gz
 *.sqlite
 *.sqlite3

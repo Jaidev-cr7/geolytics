@@ -156,7 +156,13 @@ services:
       - |
         while true; do
           TS=$$(date -u +%Y%m%dT%H%M%SZ)
-          pg_dump -Fc -f "/backups/geolytics-$${TS}.dump" || true
+          TMP="/backups/geolytics-$${TS}.dump.tmp"
+          OUT="/backups/geolytics-$${TS}.dump"
+          if pg_dump -Fc -f "$${TMP}"; then
+            mv "$${TMP}" "$${OUT}"
+          else
+            rm -f "$${TMP}"
+          fi
           find /backups -name 'geolytics-*.dump' -mtime +7 -delete || true
           sleep 86400
         done

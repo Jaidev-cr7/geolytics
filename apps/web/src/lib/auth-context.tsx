@@ -10,7 +10,7 @@ export interface OrgSummary {
 }
 
 export interface AuthSession {
-  user: { id: string; email: string; name: string };
+  user: { id: string; email: string; name: string; isPlatformAdmin?: boolean };
   activeOrgId: string | null;
   organizations: OrgSummary[];
   csrfToken: string;

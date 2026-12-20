@@ -1,10 +1,15 @@
 import { z } from 'zod';
 import {
   ALIAS_TYPES,
+  ANNOTATION_PURPOSES,
+  AUDIT_TARGET_KINDS,
   BRAND_KINDS,
+  BYOK_PROVIDERS,
   OPPORTUNITY_STATUSES,
   ORG_ROLES,
+  RENDER_MODES,
   SEARCH_INTENTS,
+  SENTIMENT_LABELS,
 } from './enums.js';
 
 /** Reusable bounded text helpers */
@@ -90,10 +95,14 @@ export const createRunSchema = z
   .object({
     promptIds: z.array(z.string().uuid()).min(1).max(100),
     modelIds: z.array(z.string().uuid()).min(0).max(5),
-    repetitions: z.number().int().min(1).max(5).default(1),
+    repetitions: z.number().int().min(1).max(5).default(3),
     includeSearch: z.boolean().default(true),
+    searchProviders: z.array(z.enum(['tavily', 'google_search_grounding'])).max(3).optional(),
+    searchRepetitions: z.number().int().min(1).max(3).default(1),
     temperature: z.number().min(0).max(1.5).default(0.7),
     maxTokens: z.number().int().min(100).max(2000).default(800),
+    seed: z.number().int().optional(),
+    useGrounding: z.boolean().default(false),
   })
   .refine((d) => d.modelIds.length > 0 || d.includeSearch, {
     message: 'At least 1 enabled LLM model or web search is required',
@@ -120,17 +129,69 @@ export const updateBriefSchema = z.object({
 export const startAuditSchema = z.object({
   brandId: z.string().uuid(),
   maxPages: z.number().int().min(1).max(25).default(25),
+  targetKind: z.enum(AUDIT_TARGET_KINDS).default('OWN'),
+  renderMode: z.enum(RENDER_MODES).default('STATIC'),
+  baselineAuditId: z.string().uuid().optional(),
 });
 
 export const annotationExportSchema = z.object({
-  targetCount: z.number().int().min(10).max(2000).default(400),
+  targetCount: z.number().int().min(10).max(2000).default(250),
   includeSearchSnippets: z.boolean().default(false),
+  purpose: z.enum(ANNOTATION_PURPOSES).default('GOLD_EVALUATION'),
+  seed: z.number().int().optional(),
+});
+
+export const createAnnotationTasksSchema = z.object({
+  purpose: z.enum(ANNOTATION_PURPOSES).default('GOLD_EVALUATION'),
+  targetCount: z.number().int().min(5).max(500).default(250),
+  includeSearchSnippets: z.boolean().default(true),
+  minPerClass: z.number().int().min(0).max(100).default(25),
+  seed: z.number().int().optional(),
+  excludeMentionIds: z.array(z.string().uuid()).max(5000).optional(),
+});
+
+export const submitAnnotationLabelSchema = z.object({
+  label: z.enum(SENTIMENT_LABELS),
+  confidence: z.number().int().min(1).max(5).default(3),
+  unsure: z.boolean().default(false),
+  comment: trimmedString(0, 1000).optional().default(''),
+});
+
+export const adjudicateTaskSchema = z.object({
+  label: z.enum(SENTIMENT_LABELS),
+  rationale: trimmedString(0, 1000).optional().default(''),
+});
+
+export const createGoldSetSchema = z.object({
+  name: trimmedString(2, 100),
+  description: trimmedString(0, 1000).optional().default(''),
+  taskIds: z.array(z.string().uuid()).optional(),
+  requireDoubleReview: z.boolean().default(false),
+});
+
+export const upsertByokKeySchema = z.object({
+  provider: z.enum(BYOK_PROVIDERS),
+  apiKey: z.string().trim().min(8, 'API key is too short').max(512),
+});
+
+export const upsertProviderBudgetSchema = z.object({
+  provider: z.enum(BYOK_PROVIDERS),
+  operation: z.enum(['benchmark', 'generation', 'search', 'grounding']),
+  period: z.enum(['DAY', 'MONTH']),
+  limitUnits: z.number().int().min(0).max(1_000_000),
 });
 
 export const analyticsFilterSchema = z.object({
   from: z.string().optional(),
   to: z.string().optional(),
+  compareFrom: z.string().optional(),
+  compareTo: z.string().optional(),
+  provider: z.string().optional(),
   models: z
+    .union([z.string(), z.array(z.string())])
+    .optional()
+    .transform((v) => (v === undefined ? undefined : Array.isArray(v) ? v : v.split(',').filter(Boolean))),
+  requestedModels: z
     .union([z.string(), z.array(z.string())])
     .optional()
     .transform((v) => (v === undefined ? undefined : Array.isArray(v) ? v : v.split(',').filter(Boolean))),
@@ -146,6 +207,8 @@ export const analyticsFilterSchema = z.object({
     .union([z.string(), z.array(z.string())])
     .optional()
     .transform((v) => (v === undefined ? undefined : Array.isArray(v) ? v : v.split(',').filter(Boolean))),
+  minPrompts: z.coerce.number().int().min(1).max(500).optional(),
+  minReps: z.coerce.number().int().min(1).max(20).optional(),
   granularity: z.enum(['day', 'week']).default('day'),
   groupBy: z.enum(['brand', 'competitor', 'content_format']).default('brand'),
 });

@@ -65,6 +65,53 @@ enum ProviderRunStatus {
   FAILED
   SKIPPED_BUDGET
   CANCELLED
+  SKIPPED_PROVIDER_UNAVAILABLE
+}
+
+/// What a provider observation represents. Generated answers and search results
+/// are never pooled into the same metric.
+enum MeasurementSurface {
+  GENERATED_ANSWER
+  SEARCH_RESULTS
+}
+
+enum AnnotationPurpose {
+  GOLD_EVALUATION
+  ACTIVE_LEARNING
+}
+
+enum AnnotationTaskStatus {
+  PENDING
+  NEEDS_SECOND_REVIEW
+  NEEDS_ADJUDICATION
+  RESOLVED
+  EXCLUDED
+}
+
+enum LabelSource {
+  HUMAN
+  LLM_ASSISTED
+}
+
+enum GoldSetStatus {
+  DRAFT
+  FROZEN
+}
+
+enum AuditTargetKind {
+  OWN
+  COMPETITOR
+}
+
+enum RenderMode {
+  STATIC
+  JS_RENDERED
+}
+
+enum FindingAssertion {
+  OBSERVED
+  RECOMMENDATION
+  INFERRED
 }
 
 enum AnalysisStatus {
@@ -81,6 +128,7 @@ enum EvidenceType {
   WEB_SEARCH
   DERIVED_ESTIMATE
   EXTERNAL_AI_SEARCH
+  SEARCH_GROUNDING
 }
 
 enum CitationVerifyStatus {
@@ -221,6 +269,7 @@ enum ProviderName {
   OPENROUTER
   TAVILY
   ML
+  GEMINI
 }
 
 // ============================================================================
@@ -287,6 +336,8 @@ model Organization {
   usageRecords UsageRecord[]
   auditEvents AuditEvent[]
   annotationExports AnnotationExport[]
+  providerBudgets ProviderBudget[]
+  benchmarkConfigs BenchmarkConfig[]
 
   @@map("organizations")
 }
@@ -315,6 +366,7 @@ model OrganizationApiKey {
   authTag        String       @map("auth_tag")
   keyVersion     Int          @default(1) @map("key_version")
   last4          String
+  lastUsedAt     DateTime?    @map("last_used_at") @db.Timestamptz
   createdBy      String?      @map("created_by") @db.Uuid
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz
@@ -483,6 +535,8 @@ model LlmModel {
   displayName        String        @map("display_name")
   isFree             Boolean       @default(true) @map("is_free")
   enabled            Boolean       @default(true)
+  /// Capability flags verified by probe (e.g. {"googleSearchGrounding": false}).
+  capabilities       Json          @default("{}")
   contextLength      Int?          @map("context_length")
   lastHealthCheckAt  DateTime?     @map("last_health_check_at") @db.Timestamptz
   lastHealthStatus   String?       @map("last_health_status")
@@ -504,6 +558,7 @@ model RunBatch {
   status              RunBatchStatus @default(QUEUED)
   config              Json           @default("{}")
   benchmarkConfigHash String         @map("benchmark_config_hash")
+  benchmarkConfigId   String?        @map("benchmark_config_id") @db.Uuid
   idempotencyKey      String?        @map("idempotency_key")
   counts              Json           @default("{}")
   startedAt           DateTime?      @map("started_at") @db.Timestamptz
@@ -512,6 +567,7 @@ model RunBatch {
   updatedAt           DateTime       @updatedAt @map("updated_at") @db.Timestamptz
 
   organization        Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  benchmarkConfig     BenchmarkConfig? @relation(fields: [benchmarkConfigId], references: [id])
   providerRuns        ProviderRun[]
   searchRuns          SearchRun[]
 
@@ -529,6 +585,12 @@ model ProviderRun {
   finalPromptText String            @map("final_prompt_text")
   llmModelId      String            @map("llm_model_id") @db.Uuid
   repetitionIndex Int               @default(0) @map("repetition_index")
+  /// Adapter key at execution time (historical rows default to 'openrouter').
+  providerKey     String            @default("openrouter") @map("provider_key")
+  surface         MeasurementSurface @default(GENERATED_ANSWER)
+  requestParams   Json              @default("{}") @map("request_params")
+  country         String?
+  language        String?
   status          ProviderRunStatus @default(PENDING)
   attemptCount    Int               @default(0) @map("attempt_count")
   errorKind       String?           @map("error_kind")
@@ -556,6 +618,16 @@ model AiResponse {
   promptId          String             @map("prompt_id") @db.Uuid
   requestedModel    String             @map("requested_model")
   servedModel       String             @map("served_model")
+  /// MATCH | VARIANT (same base model, different suffix/version) | MISMATCH | UNKNOWN
+  modelRouting      String             @default("UNKNOWN") @map("model_routing")
+  provider          String             @default("openrouter")
+  apiVersion        String?            @map("api_version")
+  promptTokens      Int?               @map("prompt_tokens")
+  completionTokens  Int?               @map("completion_tokens")
+  totalTokens       Int?               @map("total_tokens")
+  groundingMetadata Json?              @map("grounding_metadata")
+  requestedAt       DateTime?          @map("requested_at") @db.Timestamptz
+  respondedAt       DateTime?          @map("responded_at") @db.Timestamptz
   textRaw           String             @map("text_raw")
   textPlain         String             @map("text_plain")
   finishReason      String?            @map("finish_reason")
@@ -602,6 +674,9 @@ model ResponseFeature {
   organizationId    String       @map("organization_id") @db.Uuid
   promptId          String       @map("prompt_id") @db.Uuid
   servedModel       String       @map("served_model")
+  requestedModel    String?      @map("requested_model")
+  provider          String       @default("openrouter")
+  analyzerVersion   String       @default("v1") @map("analyzer_version")
   runDate           DateTime     @map("run_date") @db.Date
   answerFormat      AnswerFormat @map("answer_format")
   mentionedBrandIds String[]     @map("mentioned_brand_ids") @db.Uuid
@@ -611,6 +686,7 @@ model ResponseFeature {
   createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz
 
   aiResponse        AiResponse   @relation(fields: [aiResponseId], references: [id], onDelete: Cascade)
+  snapshots         ResponseFeatureSnapshot[]
 
   @@index([organizationId, runDate, servedModel])
   @@index([organizationId, runDate, answerFormat])
@@ -624,6 +700,10 @@ model SearchRun {
   promptId       String            @map("prompt_id") @db.Uuid
   queryText      String            @map("query_text")
   params         Json              @default("{}")
+  /// Search adapter key (historical rows default to 'tavily').
+  providerKey    String            @default("tavily") @map("provider_key")
+  repetitionIndex Int              @default(0) @map("repetition_index")
+  analyzedAt     DateTime?         @map("analyzed_at") @db.Timestamptz
   status         ProviderRunStatus @default(PENDING)
   cacheHit       Boolean           @default(false) @map("cache_hit")
   creditsUsed    Int               @default(0) @map("credits_used")
@@ -638,7 +718,7 @@ model SearchRun {
   prompt         Prompt            @relation(fields: [promptId], references: [id], onDelete: Cascade)
   results        SearchResult[]
 
-  @@unique([runBatchId, promptId])
+  @@unique([runBatchId, promptId, providerKey, repetitionIndex])
   @@index([organizationId, promptId, createdAt])
   @@map("search_runs")
 }
@@ -704,15 +784,20 @@ model BrandMention {
   confidence       Float
   isAccepted       Boolean           @default(true) @map("is_accepted")
   extractorVersion String            @default("v1") @map("extractor_version")
+  /// Set when a later analysis replaces this mention; the row (and its predictions) are retained.
+  supersededAt     DateTime?         @map("superseded_at") @db.Timestamptz
   createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz
 
   brand            Brand             @relation(fields: [brandId], references: [id], onDelete: Cascade)
   aiResponse       AiResponse?       @relation(fields: [aiResponseId], references: [id], onDelete: Cascade)
   searchResult     SearchResult?     @relation(fields: [searchResultId], references: [id], onDelete: Cascade)
   predictions      SentimentPrediction[]
+  annotationTasks  AnnotationTask[]
 
   @@index([organizationId, brandId])
   @@index([aiResponseId])
+  @@index([searchResultId])
+  @@index([organizationId, supersededAt])
   @@map("brand_mentions")
 }
 
@@ -735,6 +820,7 @@ model ModelVersion {
   createdAt          DateTime    @default(now()) @map("created_at") @db.Timestamptz
 
   predictions        SentimentPrediction[]
+  evaluationRuns     EvaluationRun[]
 
   @@unique([task, name, version])
   @@map("model_versions")
@@ -895,6 +981,9 @@ model SiteAudit {
   rootUrl       String         @map("root_url")
   status        AuditStatus    @default(QUEUED)
   maxPages      Int            @default(25) @map("max_pages")
+  targetKind    AuditTargetKind @default(OWN) @map("target_kind")
+  renderMode    RenderMode     @default(STATIC) @map("render_mode")
+  baselineAuditId String?      @map("baseline_audit_id") @db.Uuid
   pagesCrawled  Int            @default(0) @map("pages_crawled")
   pagesSkipped  Json           @default("{}") @map("pages_skipped")
   summaryScores Json           @default("{}") @map("summary_scores")
@@ -928,6 +1017,10 @@ model AuditPage {
   wordCount        Int            @default(0) @map("word_count")
   jsonldTypes      String[]       @default([]) @map("jsonld_types")
   internalLinksOut Int            @default(0) @map("internal_links_out")
+  internalLinksIn  Int?           @map("internal_links_in")
+  canonicalUrl     String?        @map("canonical_url")
+  rawWordCount     Int?           @map("raw_word_count")
+  schemaErrors     Json           @default("[]") @map("schema_errors")
   lastModified     String?        @map("last_modified")
   fetchedAt        DateTime       @default(now()) @map("fetched_at") @db.Timestamptz
   contentHash      String         @default("") @map("content_hash")
@@ -948,6 +1041,8 @@ model AuditFinding {
   code           String
   category       AuditCategory
   severity       AuditSeverity
+  /// OBSERVED = direct observation of the page; INFERRED = derived opportunity.
+  assertionType  FindingAssertion @default(OBSERVED) @map("assertion_type")
   message        String
   recommendation String
   evidence       Json          @default("{}")
@@ -976,12 +1071,203 @@ model UsageRecord {
   costUsd          Float        @default(0) @map("cost_usd")
   referenceId      String?      @map("reference_id") @db.Uuid
   status           String
+  /// 'platform' or 'byok'
+  credentialSource String       @default("platform") @map("credential_source")
+  /// True when the provider was actually called (failed calls may still consume quota).
+  providerCalled   Boolean      @default(true) @map("provider_called")
+  attempt          Int          @default(1)
+  latencyMs        Int?         @map("latency_ms")
   createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz
 
   organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([organizationId, provider, createdAt])
   @@map("usage_records")
+}
+
+/// Per-organization budget override. Absent rows fall back to platform env defaults.
+model ProviderBudget {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  provider       ProviderName
+  operation      String
+  period         String       // DAY | MONTH
+  limitUnits     Int          @map("limit_units")
+  updatedBy      String?      @map("updated_by") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, provider, operation, period])
+  @@map("provider_budgets")
+}
+
+// ============================================================================
+// Benchmark configuration provenance
+// ============================================================================
+
+/// Immutable, content-addressed benchmark configuration shared by comparable runs.
+model BenchmarkConfig {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  configHash     String       @map("config_hash")
+  config         Json
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  runBatches     RunBatch[]
+
+  @@unique([organizationId, configHash])
+  @@map("benchmark_configs")
+}
+
+/// Previous feature rows preserved before re-analysis overwrites response_features.
+model ResponseFeatureSnapshot {
+  id                String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId    String          @map("organization_id") @db.Uuid
+  aiResponseId      String          @map("ai_response_id") @db.Uuid
+  analyzerVersion   String          @map("analyzer_version")
+  answerFormat      AnswerFormat    @map("answer_format")
+  mentionedBrandIds String[]        @map("mentioned_brand_ids") @db.Uuid
+  brandRanks        Json            @default("{}") @map("brand_ranks")
+  mentionCounts     Json            @default("{}") @map("mention_counts")
+  wordCount         Int             @default(0) @map("word_count")
+  originalCreatedAt DateTime        @map("original_created_at") @db.Timestamptz
+  supersededAt      DateTime        @default(now()) @map("superseded_at") @db.Timestamptz
+
+  feature           ResponseFeature @relation(fields: [aiResponseId], references: [aiResponseId], onDelete: Cascade)
+
+  @@index([aiResponseId])
+  @@map("response_feature_snapshots")
+}
+
+// ============================================================================
+// Human annotation, Gold Sets and model evaluation
+// ============================================================================
+
+/// A single unit of annotation work. Text and target are frozen at creation time.
+model AnnotationTask {
+  id              String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId  String               @map("organization_id") @db.Uuid
+  purpose         AnnotationPurpose
+  brandMentionId  String               @map("brand_mention_id") @db.Uuid
+  aspect          Aspect               @default(GENERAL)
+  frozenText      String               @map("frozen_text")
+  frozenTarget    String               @map("frozen_target")
+  sourceType      MentionSourceType    @map("source_type")
+  sourceRef       Json                 @default("{}") @map("source_ref")
+  stratumKey      String               @map("stratum_key")
+  samplingBatchId String               @map("sampling_batch_id") @db.Uuid
+  status          AnnotationTaskStatus @default(PENDING)
+  finalLabel      SentimentLabel?      @map("final_label")
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime             @updatedAt @map("updated_at") @db.Timestamptz
+
+  brandMention    BrandMention         @relation(fields: [brandMentionId], references: [id], onDelete: Restrict)
+  labels          AnnotationLabel[]
+  adjudication    Adjudication?
+  goldItems       GoldSetItem[]
+
+  @@unique([organizationId, purpose, brandMentionId, aspect])
+  @@index([organizationId, purpose, status])
+  @@map("annotation_tasks")
+}
+
+/// Append-only reviewer labels. Corrections create a new row (supersedesId) so history is kept.
+model AnnotationLabel {
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  taskId         String          @map("task_id") @db.Uuid
+  reviewerId     String          @map("reviewer_id") @db.Uuid
+  reviewRound    Int             @map("review_round")
+  label          SentimentLabel
+  confidence     Int             // 1-5 self-reported
+  unsure         Boolean         @default(false)
+  comment        String          @default("")
+  source         LabelSource     @default(HUMAN)
+  supersedesId   String?         @map("supersedes_id") @db.Uuid
+  modelPredictionShown Boolean   @default(false) @map("model_prediction_shown")
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz
+
+  task           AnnotationTask  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
+  @@index([organizationId, reviewerId])
+  @@map("annotation_labels")
+}
+
+model Adjudication {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  taskId         String         @unique @map("task_id") @db.Uuid
+  adjudicatorId  String         @map("adjudicator_id") @db.Uuid
+  label          SentimentLabel
+  rationale      String         @default("")
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz
+
+  task           AnnotationTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@map("adjudications")
+}
+
+model GoldSet {
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  name           String
+  version        Int
+  status         GoldSetStatus @default(DRAFT)
+  description    String        @default("")
+  samplingPlan   Json          @default("{}") @map("sampling_plan")
+  agreement      Json          @default("{}")
+  contentSha256  String?       @map("content_sha256")
+  frozenAt       DateTime?     @map("frozen_at") @db.Timestamptz
+  frozenBy       String?       @map("frozen_by") @db.Uuid
+  createdBy      String        @map("created_by") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz
+
+  items          GoldSetItem[]
+  evaluationRuns EvaluationRun[]
+
+  @@unique([organizationId, name, version])
+  @@map("gold_sets")
+}
+
+model GoldSetItem {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  goldSetId      String         @map("gold_set_id") @db.Uuid
+  taskId         String         @map("task_id") @db.Uuid
+  label          SentimentLabel
+  labelBasis     String         @map("label_basis") // AGREEMENT | ADJUDICATION | SINGLE_REVIEWER
+  text           String
+  target         String
+  aspect         Aspect
+  stratumKey     String         @map("stratum_key")
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz
+
+  goldSet        GoldSet        @relation(fields: [goldSetId], references: [id], onDelete: Restrict)
+  task           AnnotationTask @relation(fields: [taskId], references: [id], onDelete: Restrict)
+
+  @@unique([goldSetId, taskId])
+  @@map("gold_set_items")
+}
+
+model EvaluationRun {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  goldSetId      String       @map("gold_set_id") @db.Uuid
+  modelVersionId String       @map("model_version_id") @db.Uuid
+  status         String       @default("COMPLETED")
+  coverage       Json         @default("{}")
+  metrics        Json         @default("{}")
+  predictions    Json         @default("[]")
+  createdBy      String       @map("created_by") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  goldSet        GoldSet      @relation(fields: [goldSetId], references: [id], onDelete: Restrict)
+  modelVersion   ModelVersion @relation(fields: [modelVersionId], references: [id])
+
+  @@index([goldSetId, modelVersionId])
+  @@map("evaluation_runs")
 }
 
 model AuditEvent {

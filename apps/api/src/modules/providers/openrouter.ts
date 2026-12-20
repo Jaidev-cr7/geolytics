@@ -1,6 +1,13 @@
 import { getEnv } from '../../config/env.js';
 import { ProviderError } from '../../lib/errors.js';
-import type { LlmProvider, LlmRequest, LlmResult, ProviderCitation } from './types.js';
+import {
+  classifyModelRouting,
+  type LlmProvider,
+  type LlmRequest,
+  type LlmResult,
+  type ProviderCapabilities,
+  type ProviderCitation,
+} from './types.js';
 
 interface OpenRouterResponseBody {
   id?: string;
@@ -27,6 +34,21 @@ interface OpenRouterResponseBody {
   };
 }
 
+function parseRetryAfterHeader(retryAfterHeader: string | null): number | undefined {
+  if (!retryAfterHeader) return undefined;
+  const trimmed = retryAfterHeader.trim();
+  const numericSec = Number(trimmed);
+  if (Number.isFinite(numericSec) && numericSec > 0) {
+    return Math.max(1000, Math.round(numericSec * 1000));
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs)) {
+    const delta = dateMs - Date.now();
+    if (delta > 0) return Math.max(1000, delta);
+  }
+  return undefined;
+}
+
 /**
  * Classifies an OpenRouter HTTP error into a typed `ProviderError`.
  * Exported for deterministic unit testing with mocked HTTP responses.
@@ -37,8 +59,7 @@ export function classifyOpenRouterError(
   retryAfterHeader: string | null,
 ): ProviderError {
   const lower = bodyText.toLowerCase();
-  const retryAfterSec = retryAfterHeader ? Number(retryAfterHeader) : NaN;
-  const retryAfterMs = Number.isFinite(retryAfterSec) ? Math.max(1000, retryAfterSec * 1000) : undefined;
+  const retryAfterMs = parseRetryAfterHeader(retryAfterHeader);
 
   if (status === 401 || status === 403) {
     return new ProviderError({
@@ -49,7 +70,13 @@ export function classifyOpenRouterError(
     });
   }
 
-  if (status === 402 || (status === 429 && (lower.includes('free-models-per-day') || lower.includes('daily') || lower.includes('insufficient')))) {
+  if (
+    status === 402 ||
+    (status === 429 &&
+      (lower.includes('free-models-per-day') ||
+        lower.includes('daily') ||
+        lower.includes('insufficient')))
+  ) {
     return new ProviderError({
       kind: 'QUOTA_EXHAUSTED',
       message: 'OpenRouter daily free quota exhausted',
@@ -90,23 +117,36 @@ export function classifyOpenRouterError(
     kind: 'UPSTREAM_ERROR',
     message: `OpenRouter upstream error (${status})`,
     retryable: status >= 500,
+    retryAfterMs,
     httpStatus: status,
   });
 }
 
 export class OpenRouterProvider implements LlmProvider {
   readonly name = 'openrouter';
+  readonly capabilities: ProviderCapabilities = {
+    provider: 'openrouter',
+    surface: 'GENERATED_ANSWER',
+    supportsGrounding: false,
+    supportsCitations: true,
+    supportsSeed: true,
+    supportsLocale: false,
+    maxRps: 1,
+    pricingModel: 'openrouter-api',
+  };
 
   async generate(req: LlmRequest): Promise<LlmResult> {
     const env = getEnv();
-    if (!env.OPENROUTER_API_KEY) {
+    const apiKey = (req.apiKey ?? env.OPENROUTER_API_KEY).trim();
+    if (!apiKey) {
       throw new ProviderError({
         kind: 'AUTH_FAILED',
-        message: 'OPENROUTER_API_KEY is not configured',
+        message: 'OPENROUTER_API_KEY is not configured (neither organization BYOK nor platform key)',
         retryable: false,
       });
     }
 
+    const requestedAt = new Date();
     const started = Date.now();
     const timeoutMs = req.timeoutMs ?? 60000;
     const controller = new AbortController();
@@ -116,7 +156,7 @@ export class OpenRouterProvider implements LlmProvider {
       const res = await fetch(`${env.OPENROUTER_BASE_URL.replace(/\/+$/, '')}/chat/completions`, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
+          Authorization: `Bearer ${apiKey}`,
           'Content-Type': 'application/json',
           'HTTP-Referer': env.OPENROUTER_APP_URL,
           'X-Title': env.OPENROUTER_APP_TITLE,
@@ -136,6 +176,7 @@ export class OpenRouterProvider implements LlmProvider {
         throw classifyOpenRouterError(res.status, rawText, res.headers.get('retry-after'));
       }
 
+      const respondedAt = new Date();
       const data = JSON.parse(rawText) as OpenRouterResponseBody;
       const choice = data.choices?.[0];
       const content = choice?.message?.content ?? '';
@@ -155,24 +196,44 @@ export class OpenRouterProvider implements LlmProvider {
           providerCitations.push({
             url: ann.url_citation.url,
             title: ann.url_citation.title,
+            evidenceType: 'PROVIDER_CITATION',
           });
         }
       }
 
+      const servedModel = data.model?.trim() || req.model;
+      const modelRouting = classifyModelRouting(req.model, data.model);
+      const promptTokens = data.usage?.prompt_tokens ?? 0;
+      const completionTokens = data.usage?.completion_tokens ?? 0;
+      const totalTokens = data.usage?.total_tokens ?? promptTokens + completionTokens;
+
       return {
+        provider: this.name,
+        apiVersion: 'v1',
+        requestedModel: req.model,
+        servedModel,
+        modelRouting,
         text: content,
-        servedModel: data.model ?? req.model,
         finishReason,
         usage: {
-          promptTokens: data.usage?.prompt_tokens ?? 0,
-          completionTokens: data.usage?.completion_tokens ?? 0,
-          totalTokens: data.usage?.total_tokens ?? 0,
+          promptTokens,
+          completionTokens,
+          totalTokens,
           costUsd: data.usage?.cost ?? 0,
         },
         providerCitations,
+        groundingMetadata: null,
         rawResponse: data as unknown as Record<string, unknown>,
         latencyMs: Date.now() - started,
+        requestedAt,
+        respondedAt,
         providerRequestId: data.id ?? null,
+        effectiveParams: {
+          temperature: req.temperature,
+          maxTokens: req.maxTokens,
+          seed: req.seed ?? null,
+          useGrounding: false,
+        },
       };
     } catch (err) {
       if (err instanceof ProviderError) throw err;

@@ -1,6 +1,7 @@
 import { Worker } from 'bullmq';
 import { getEnv } from './config/env.js';
 import { prisma } from './lib/db.js';
+import { ProviderError } from './lib/errors.js';
 import { logger } from './lib/logger.js';
 import { closeRedis } from './lib/redis.js';
 import {
@@ -12,22 +13,36 @@ import {
   processSiteAudit,
 } from './jobs/processors.js';
 import { getBullConnection, QUEUE_NAMES } from './jobs/queues.js';
+import { computeRetryDelayMs } from './modules/providers/types.js';
+
+function providerBackoffStrategy(attemptsMade: number, _type?: string, err?: Error): number {
+  const retryAfterMs = err instanceof ProviderError ? err.retryAfterMs : undefined;
+  return computeRetryDelayMs(attemptsMade, retryAfterMs);
+}
 
 async function startWorker(): Promise<void> {
   const env = getEnv();
   const connection = getBullConnection();
+  const llmRpmLimit =
+    env.DEFAULT_LLM_PROVIDER === 'gemini' ? env.GEMINI_RPM_LIMIT : env.OPENROUTER_RPM_LIMIT;
 
   const workers = [
     new Worker(QUEUE_NAMES.LLM_EXECUTE, processLlmExecute, {
       connection,
       concurrency: 1,
       lockDuration: 120000,
-      limiter: { max: env.OPENROUTER_RPM_LIMIT, duration: 60000 },
+      limiter: { max: llmRpmLimit, duration: 60000 },
+      settings: {
+        backoffStrategy: providerBackoffStrategy,
+      },
     }),
     new Worker(QUEUE_NAMES.WEB_SEARCH, processSearchExecute, {
       connection,
       concurrency: 4,
       limiter: { max: 60, duration: 60000 },
+      settings: {
+        backoffStrategy: providerBackoffStrategy,
+      },
     }),
     new Worker(QUEUE_NAMES.ANALYSIS, processAnalyzeResponse, {
       connection,
@@ -54,7 +69,15 @@ async function startWorker(): Promise<void> {
     });
   }
 
-  logger.info({ queues: Object.values(QUEUE_NAMES), providerMode: env.PROVIDER_MODE }, 'GEOlytics worker started');
+  logger.info(
+    {
+      queues: Object.values(QUEUE_NAMES),
+      providerMode: env.PROVIDER_MODE,
+      defaultProvider: env.DEFAULT_LLM_PROVIDER,
+      llmRpmLimit,
+    },
+    'GEOlytics worker started',
+  );
 
   const shutdown = async () => {
     logger.info('Shutting down worker gracefully...');

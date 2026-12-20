@@ -1,35 +1,82 @@
-import { getEnv } from '../../config/env.js';
+import { getEnv, getGeminiModels } from '../../config/env.js';
 import { prisma } from '../../lib/db.js';
 import { logger } from '../../lib/logger.js';
 
+function formatGeminiDisplayName(modelId: string): string {
+  if (modelId === 'gemma-4-26b-a4b-it') {
+    return 'Gemma 4 26B A4B IT (Google Gemini API)';
+  }
+  const pretty = modelId
+    .replace(/^models\//, '')
+    .split('-')
+    .map((part) => (part.length <= 3 ? part.toUpperCase() : part[0]!.toUpperCase() + part.slice(1)))
+    .join(' ');
+  return `${pretty} (Google Gemini API)`;
+}
+
 /**
- * Seeds configured OpenRouter free models and the pretrained baseline sentiment model
- * into PostgreSQL at startup. Supports 1 or more configured free models.
+ * Seeds direct Google Gemini / Gemma default models, optional OpenRouter models
+ * (only when configured or preserving existing historical rows), and the pretrained
+ * baseline sentiment model (without disrupting any active custom sentiment model).
  */
 export async function seedSystemDefaults(): Promise<void> {
   const env = getEnv();
+  const geminiModels = getGeminiModels(env);
 
-  for (const modelId of env.OPENROUTER_BENCHMARK_MODELS) {
-    const displayName = modelId.split('/').pop()?.replace(/:free$/, ' (Free)') ?? modelId;
+  // 1. Seed direct Google Gemini / Gemma default model(s) as enabled
+  for (const modelId of geminiModels) {
     await prisma.llmModel.upsert({
       where: {
         provider_modelIdentifier: {
-          provider: 'openrouter',
+          provider: 'gemini',
           modelIdentifier: modelId,
         },
       },
-      update: { enabled: true },
-      create: {
-        provider: 'openrouter',
-        modelIdentifier: modelId,
-        displayName,
-        isFree: modelId.endsWith(':free'),
+      update: {
         enabled: true,
+        deprecatedAt: null,
+      },
+      create: {
+        provider: 'gemini',
+        modelIdentifier: modelId,
+        displayName: formatGeminiDisplayName(modelId),
+        isFree: modelId.toLowerCase().includes('gemma') || modelId.toLowerCase().includes('flash'),
+        enabled: true,
+        capabilities: {},
       },
     });
   }
 
-  // Ensure baseline sentiment model version exists and is active if no custom model is active
+  // 2. Keep OpenRouter models optional:
+  // Only enable/upsert if OPENROUTER_API_KEY is configured or DEFAULT_LLM_PROVIDER=openrouter.
+  // Never delete historical OpenRouter LlmModel rows already present in DB!
+  const shouldSeedOpenRouter =
+    Boolean(env.OPENROUTER_API_KEY.trim()) || env.DEFAULT_LLM_PROVIDER === 'openrouter';
+
+  if (shouldSeedOpenRouter) {
+    for (const modelId of env.OPENROUTER_BENCHMARK_MODELS) {
+      const displayName = modelId.split('/').pop()?.replace(/:free$/, ' (Free)') ?? modelId;
+      await prisma.llmModel.upsert({
+        where: {
+          provider_modelIdentifier: {
+            provider: 'openrouter',
+            modelIdentifier: modelId,
+          },
+        },
+        update: { enabled: true },
+        create: {
+          provider: 'openrouter',
+          modelIdentifier: modelId,
+          displayName,
+          isFree: modelId.endsWith(':free'),
+          enabled: true,
+          capabilities: {},
+        },
+      });
+    }
+  }
+
+  // 3. Preserve active custom sentiment model & pretrained baseline fallback
   const existingActive = await prisma.modelVersion.findFirst({
     where: { task: 'SENTIMENT', status: 'ACTIVE' },
   });
@@ -60,7 +107,12 @@ export async function seedSystemDefaults(): Promise<void> {
   });
 
   logger.info(
-    { models: env.OPENROUTER_BENCHMARK_MODELS, providerMode: env.PROVIDER_MODE },
+    {
+      defaultProvider: env.DEFAULT_LLM_PROVIDER,
+      geminiModels,
+      openrouterSeeded: shouldSeedOpenRouter,
+      providerMode: env.PROVIDER_MODE,
+    },
     'System defaults seeded',
   );
 }

@@ -1,12 +1,39 @@
 import { ProviderError } from '../../lib/errors.js';
-import type { LlmProvider, LlmRequest, LlmResult, SearchProvider, SearchRequest, SearchResult } from './types.js';
+import {
+  classifyModelRouting,
+  type LlmProvider,
+  type LlmRequest,
+  type LlmResult,
+  type ProviderCapabilities,
+  type ProviderCitation,
+  type SearchProvider,
+  type SearchRequest,
+  type SearchResult,
+} from './types.js';
 
 /**
  * Deterministic offline LLM provider for `PROVIDER_MODE=fixture` and automated tests.
- * Never makes external network calls and never consumes OpenRouter quota.
+ * Never makes external network calls and never consumes Gemini or OpenRouter quota.
  */
 export class FixtureLlmProvider implements LlmProvider {
-  readonly name = 'fixture-openrouter';
+  readonly name: string;
+  readonly capabilities: ProviderCapabilities;
+  private readonly providerKey: string;
+
+  constructor(providerKey: 'gemini' | 'openrouter' = 'gemini') {
+    this.providerKey = providerKey;
+    this.name = `fixture-${providerKey}`;
+    this.capabilities = {
+      provider: providerKey,
+      surface: 'GENERATED_ANSWER',
+      supportsGrounding: providerKey === 'gemini',
+      supportsCitations: true,
+      supportsSeed: true,
+      supportsLocale: false,
+      maxRps: 100,
+      pricingModel: 'fixture',
+    };
+  }
 
   async generate(req: LlmRequest): Promise<LlmResult> {
     if (req.model === 'fixture/rate-limited') {
@@ -21,7 +48,7 @@ export class FixtureLlmProvider implements LlmProvider {
     if (req.model === 'fixture/quota-exhausted') {
       throw new ProviderError({
         kind: 'QUOTA_EXHAUSTED',
-        message: 'Simulated daily free quota exhausted',
+        message: 'Simulated daily quota exhausted',
         retryable: false,
         httpStatus: 429,
       });
@@ -34,6 +61,10 @@ export class FixtureLlmProvider implements LlmProvider {
         httpStatus: 404,
       });
     }
+
+    const requestedAt = new Date();
+    const servedModel = req.model === 'fixture/mismatch' ? 'different-routed-model-v2' : req.model;
+    const modelRouting = classifyModelRouting(req.model, servedModel);
 
     const userText = req.messages.find((m) => m.role === 'user')?.content ?? '';
     const lower = userText.toLowerCase();
@@ -59,15 +90,29 @@ export class FixtureLlmProvider implements LlmProvider {
         ],
         referencedSourceIds: ['S1'],
       });
+      const respondedAt = new Date();
       return {
+        provider: this.providerKey,
+        apiVersion: 'fixture-v1',
+        requestedModel: req.model,
+        servedModel,
+        modelRouting,
         text: briefJson,
-        servedModel: req.model,
         finishReason: 'stop',
         usage: { promptTokens: 210, completionTokens: 165, totalTokens: 375, costUsd: 0 },
         providerCitations: [],
-        rawResponse: { fixture: true, model: req.model },
+        groundingMetadata: null,
+        rawResponse: { fixture: true, provider: this.providerKey, model: servedModel },
         latencyMs: 42,
+        requestedAt,
+        respondedAt,
         providerRequestId: 'fixture-brief-1',
+        effectiveParams: {
+          temperature: req.temperature,
+          maxTokens: req.maxTokens,
+          seed: req.seed ?? null,
+          useGrounding: Boolean(req.useGrounding),
+        },
       };
     }
 
@@ -102,15 +147,53 @@ export class FixtureLlmProvider implements LlmProvider {
       ].join('\n');
     }
 
+    const providerCitations: ProviderCitation[] = req.useGrounding
+      ? [
+          {
+            url: 'https://www.g2.com/categories/project-management',
+            title: 'Best Project Management Software | G2',
+            evidenceType: 'SEARCH_GROUNDING',
+          },
+        ]
+      : [];
+
+    const groundingMetadata = req.useGrounding
+      ? {
+          webSearchQueries: [userText.slice(0, 120)],
+          groundingChunks: [
+            {
+              web: {
+                uri: 'https://www.g2.com/categories/project-management',
+                title: 'Best Project Management Software | G2',
+              },
+            },
+          ],
+        }
+      : null;
+
+    const respondedAt = new Date();
     return {
+      provider: this.providerKey,
+      apiVersion: 'fixture-v1',
+      requestedModel: req.model,
+      servedModel,
+      modelRouting,
       text,
-      servedModel: req.model,
       finishReason: 'stop',
       usage: { promptTokens: 90, completionTokens: 110, totalTokens: 200, costUsd: 0 },
-      providerCitations: [],
-      rawResponse: { fixture: true, model: req.model },
+      providerCitations,
+      groundingMetadata,
+      rawResponse: { fixture: true, provider: this.providerKey, model: servedModel },
       latencyMs: 35,
+      requestedAt,
+      respondedAt,
       providerRequestId: `fixture-${Date.now()}`,
+      effectiveParams: {
+        temperature: req.temperature,
+        maxTokens: req.maxTokens,
+        seed: req.seed ?? null,
+        useGrounding: Boolean(req.useGrounding),
+      },
     };
   }
 }
@@ -120,6 +203,16 @@ export class FixtureLlmProvider implements LlmProvider {
  */
 export class FixtureSearchProvider implements SearchProvider {
   readonly name = 'fixture-tavily';
+  readonly capabilities: ProviderCapabilities = {
+    provider: 'tavily',
+    surface: 'SEARCH_RESULTS',
+    supportsGrounding: false,
+    supportsCitations: false,
+    supportsSeed: false,
+    supportsLocale: true,
+    maxRps: 100,
+    pricingModel: 'fixture',
+  };
 
   async search(req: SearchRequest): Promise<SearchResult> {
     if (req.query.includes('__FAIL_TAVILY__')) {
@@ -132,6 +225,7 @@ export class FixtureSearchProvider implements SearchProvider {
     }
 
     return {
+      provider: 'tavily',
       results: [
         {
           url: 'https://www.g2.com/categories/project-management',
@@ -158,7 +252,7 @@ export class FixtureSearchProvider implements SearchProvider {
           publishedDate: '2026-11-01',
         },
       ],
-      raw: { fixture: true, query: req.query },
+      raw: { fixture: true, query: req.query, bypassCache: Boolean(req.bypassCache) },
       latencyMs: 28,
       creditsUsed: 1,
       cacheHit: false,

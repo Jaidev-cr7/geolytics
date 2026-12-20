@@ -2,7 +2,7 @@ import { getEnv } from '../../config/env.js';
 import { sha256Hex } from '../../lib/crypto.js';
 import { ProviderError } from '../../lib/errors.js';
 import { getRedis } from '../../lib/redis.js';
-import type { SearchProvider, SearchRequest, SearchResult } from './types.js';
+import type { ProviderCapabilities, SearchProvider, SearchRequest, SearchResult } from './types.js';
 
 interface TavilyApiResult {
   url?: string;
@@ -16,8 +16,14 @@ interface TavilyApiResponse {
   results?: TavilyApiResult[];
 }
 
-export function classifyTavilyError(status: number, bodyText: string): ProviderError {
+export function classifyTavilyError(status: number, bodyText: string, retryAfterHeader?: string | null): ProviderError {
   const lower = bodyText.toLowerCase();
+  const retryAfterSec = retryAfterHeader ? Number(retryAfterHeader) : NaN;
+  const retryAfterMs =
+    Number.isFinite(retryAfterSec) && retryAfterSec > 0
+      ? Math.max(1000, Math.round(retryAfterSec * 1000))
+      : undefined;
+
   if (status === 401 || status === 403) {
     return new ProviderError({
       kind: 'AUTH_FAILED',
@@ -39,7 +45,7 @@ export function classifyTavilyError(status: number, bodyText: string): ProviderE
       kind: 'RATE_LIMITED',
       message: 'Tavily rate limit reached',
       retryable: true,
-      retryAfterMs: 10000,
+      retryAfterMs: retryAfterMs ?? 10000,
       httpStatus: status,
     });
   }
@@ -47,6 +53,7 @@ export function classifyTavilyError(status: number, bodyText: string): ProviderE
     kind: 'UPSTREAM_ERROR',
     message: `Tavily upstream error (${status})`,
     retryable: status >= 500,
+    retryAfterMs,
     httpStatus: status,
   });
 }
@@ -87,27 +94,45 @@ export function buildTavilyCacheKey(req: SearchRequest): string {
 
 export class TavilyProvider implements SearchProvider {
   readonly name = 'tavily';
+  readonly capabilities: ProviderCapabilities = {
+    provider: 'tavily',
+    surface: 'SEARCH_RESULTS',
+    supportsGrounding: false,
+    supportsCitations: false,
+    supportsSeed: false,
+    supportsLocale: true,
+    maxRps: 2,
+    pricingModel: 'tavily-credits',
+  };
 
   async search(req: SearchRequest): Promise<SearchResult> {
     const env = getEnv();
     const cacheKey = buildTavilyCacheKey(req);
 
-    // 1. Check 24h Redis cache first to conserve monthly credits
-    try {
-      const redis = getRedis();
-      const cached = await redis.get(cacheKey);
-      if (cached) {
-        const parsed = JSON.parse(cached) as SearchResult;
-        return { ...parsed, cacheHit: true, creditsUsed: 0 };
+    // 1. Check 24h Redis cache first unless bypassCache is explicitly requested (e.g., search repetitions > 0)
+    if (!req.bypassCache) {
+      try {
+        const redis = getRedis();
+        const cached = await redis.get(cacheKey);
+        if (cached) {
+          const parsed = JSON.parse(cached) as SearchResult;
+          return {
+            ...parsed,
+            provider: parsed.provider || this.name,
+            cacheHit: true,
+            creditsUsed: 0,
+          };
+        }
+      } catch {
+        // Cache unavailable — proceed to live call
       }
-    } catch {
-      // Cache unavailable — proceed to live call
     }
 
-    if (!env.TAVILY_API_KEY) {
+    const apiKey = (req.apiKey ?? env.TAVILY_API_KEY).trim();
+    if (!apiKey) {
       throw new ProviderError({
         kind: 'AUTH_FAILED',
-        message: 'TAVILY_API_KEY is not configured',
+        message: 'TAVILY_API_KEY is not configured (neither organization BYOK nor platform key)',
         retryable: false,
       });
     }
@@ -121,7 +146,7 @@ export class TavilyProvider implements SearchProvider {
       const res = await fetch(`${env.TAVILY_BASE_URL.replace(/\/+$/, '')}/search`, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${env.TAVILY_API_KEY}`,
+          Authorization: `Bearer ${apiKey}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -139,7 +164,7 @@ export class TavilyProvider implements SearchProvider {
 
       const rawText = await res.text();
       if (!res.ok) {
-        throw classifyTavilyError(res.status, rawText);
+        throw classifyTavilyError(res.status, rawText, res.headers.get('retry-after'));
       }
 
       const data = JSON.parse(rawText) as TavilyApiResponse;
@@ -156,6 +181,7 @@ export class TavilyProvider implements SearchProvider {
 
       const creditsUsed = req.depth === 'advanced' ? 2 : 1;
       const result: SearchResult = {
+        provider: this.name,
         results,
         raw: data as unknown as Record<string, unknown>,
         latencyMs: Date.now() - started,
@@ -163,11 +189,13 @@ export class TavilyProvider implements SearchProvider {
         cacheHit: false,
       };
 
-      try {
-        const redis = getRedis();
-        await redis.set(cacheKey, JSON.stringify(result), 'EX', env.TAVILY_CACHE_TTL_SECONDS);
-      } catch {
-        // Ignore cache write errors
+      if (!req.bypassCache) {
+        try {
+          const redis = getRedis();
+          await redis.set(cacheKey, JSON.stringify(result), 'EX', env.TAVILY_CACHE_TTL_SECONDS);
+        } catch {
+          // Ignore cache write errors
+        }
       }
 
       return result;

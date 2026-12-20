@@ -1,13 +1,14 @@
 import { Router } from 'express';
 import { createBriefSchema, updateBriefSchema } from '@geolytics/shared';
-import { getGenerationModel } from '../../config/env.js';
+import { getEnv, getGenerationModel } from '../../config/env.js';
 import { prisma } from '../../lib/db.js';
-import { Errors } from '../../lib/errors.js';
+import { Errors, ProviderError } from '../../lib/errors.js';
 import { expensiveRateLimiter } from '../../middleware/rate-limit.js';
 import { requireRole } from '../../middleware/require-role.js';
 import { validateBody } from '../../middleware/validate.js';
 import { recordAuditEvent } from '../audit-log/service.js';
-import { budgetManager, getLlmProvider } from '../providers/budget.js';
+import { budgetManager, getLlmProvider, normalizeProviderName } from '../providers/budget.js';
+import { resolveProviderCredential } from '../providers/credentials.js';
 import { sanitizeBriefContent, type EvidencePack } from './validator.js';
 
 export const contentRouter = Router({ mergeParams: true });
@@ -91,13 +92,27 @@ async function generateBriefContent(
   warnings: string[];
   model: string;
 }> {
-  const fits = await budgetManager.canSpendOpenRouter('generation', 1);
-  if (!fits) {
-    throw Errors.budgetExceeded('Daily OpenRouter generation reserve exhausted');
+  const env = getEnv();
+  const { provider: providerKey, model } = getGenerationModel(env);
+  const providerEnum = normalizeProviderName(providerKey);
+  const cred = await resolveProviderCredential(orgId, providerEnum);
+  const credentialSource = cred.source === 'byok' ? 'byok' : 'platform';
+
+  const reservation = await budgetManager.reserveBudget({
+    orgId,
+    provider: providerEnum,
+    operation: 'generation',
+    units: 1,
+    credentialSource: cred.source,
+  });
+
+  if (!reservation.reserved) {
+    throw Errors.budgetExceeded(
+      reservation.reason ?? `Daily ${providerEnum} generation reserve exhausted`,
+    );
   }
 
-  const model = getGenerationModel();
-  const provider = getLlmProvider();
+  const provider = getLlmProvider(providerKey);
 
   const systemPrompt = [
     'You are a GEO content strategist. Produce a JSON content brief strictly grounded in the provided EVIDENCE_PACK.',
@@ -108,49 +123,108 @@ async function generateBriefContent(
 
   const userPrompt = `Create a content brief titled "${title}".\n\nEVIDENCE_PACK:\n${JSON.stringify(evidencePack, null, 2)}`;
 
-  const llmRes = await provider.generate({
-    model,
-    messages: [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: userPrompt },
-    ],
-    temperature: 0.4,
-    maxTokens: 900,
-  });
+  let upstreamCalled = false;
+  const started = Date.now();
 
-  await budgetManager.recordOpenRouterUsage('generation', 1);
-  await prisma.usageRecord.create({
-    data: {
-      organizationId: orgId,
-      provider: 'OPENROUTER',
-      operation: 'generation',
-      model: llmRes.servedModel,
-      units: 1,
-      promptTokens: llmRes.usage.promptTokens,
-      completionTokens: llmRes.usage.completionTokens,
-      costUsd: llmRes.usage.costUsd,
-      status: 'SUCCEEDED',
-    },
-  });
-
-  let parsed: Record<string, unknown>;
   try {
-    const jsonMatch = llmRes.text.match(/\{[\s\S]*\}/);
-    parsed = JSON.parse(jsonMatch ? jsonMatch[0] : llmRes.text) as Record<string, unknown>;
-  } catch {
-    parsed = {
-      goal: title,
-      rawDraft: llmRes.text,
-      referencedSourceIds: [],
-    };
-  }
+    if (env.PROVIDER_MODE === 'live' && !cred.apiKey) {
+      throw new ProviderError({
+        kind: 'AUTH_FAILED',
+        message: `${providerEnum} API key is not configured (neither organization BYOK nor platform key)`,
+        retryable: false,
+      });
+    }
 
-  const sanitized = sanitizeBriefContent(parsed, evidencePack);
-  return {
-    content: sanitized.content,
-    warnings: sanitized.validationWarnings,
-    model: llmRes.servedModel,
-  };
+    upstreamCalled = true;
+    const llmRes = await provider.generate({
+      model,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      temperature: 0.4,
+      maxTokens: 900,
+      apiKey: cred.apiKey ?? undefined,
+      credentialSource,
+    });
+
+    await budgetManager.commitReservation(reservation.reservationId);
+
+    await prisma.usageRecord.create({
+      data: {
+        organizationId: orgId,
+        provider: providerEnum,
+        operation: 'generation',
+        model: llmRes.servedModel,
+        units: 1,
+        promptTokens: llmRes.usage.promptTokens,
+        completionTokens: llmRes.usage.completionTokens,
+        costUsd: llmRes.usage.costUsd,
+        status: 'SUCCEEDED',
+        credentialSource,
+        providerCalled: true,
+        attempt: 1,
+        latencyMs: llmRes.latencyMs,
+      },
+    });
+
+    let parsed: Record<string, unknown>;
+    try {
+      const jsonMatch = llmRes.text.match(/\{[\s\S]*\}/);
+      parsed = JSON.parse(jsonMatch ? jsonMatch[0] : llmRes.text) as Record<string, unknown>;
+    } catch {
+      parsed = {
+        goal: title,
+        rawDraft: llmRes.text,
+        referencedSourceIds: [],
+      };
+    }
+
+    const sanitized = sanitizeBriefContent(parsed, evidencePack);
+    return {
+      content: sanitized.content,
+      warnings: sanitized.validationWarnings,
+      model: llmRes.servedModel,
+    };
+  } catch (err) {
+    const latencyMs = Date.now() - started;
+    const errKind = err instanceof ProviderError ? err.kind : 'UPSTREAM_ERROR';
+
+    if (upstreamCalled) {
+      await budgetManager.commitReservation(reservation.reservationId);
+      await prisma.usageRecord.create({
+        data: {
+          organizationId: orgId,
+          provider: providerEnum,
+          operation: 'generation',
+          model,
+          units: 1,
+          status: errKind,
+          credentialSource,
+          providerCalled: true,
+          attempt: 1,
+          latencyMs,
+        },
+      });
+    } else {
+      await budgetManager.refundReservation(reservation.reservationId);
+      await prisma.usageRecord.create({
+        data: {
+          organizationId: orgId,
+          provider: providerEnum,
+          operation: 'generation',
+          model,
+          units: 0,
+          status: errKind,
+          credentialSource,
+          providerCalled: false,
+          attempt: 1,
+          latencyMs,
+        },
+      });
+    }
+    throw err;
+  }
 }
 
 contentRouter.get('/', async (req, res, next) => {

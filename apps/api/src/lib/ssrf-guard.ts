@@ -1,5 +1,8 @@
+import type { LookupAddress } from 'node:dns';
 import dns from 'node:dns/promises';
+import type { LookupFunction } from 'node:net';
 import ipaddr from 'ipaddr.js';
+import { Agent, fetch as undiciFetch, type RequestInit as UndiciRequestInit, type Response as UndiciResponse } from 'undici';
 import { AppError } from './errors.js';
 
 const BLOCKED_IPV4_RANGES = new Set([
@@ -45,6 +48,7 @@ export interface ValidatedUrl {
   url: URL;
   hostname: string;
   pinnedIp: string;
+  family: 4 | 6;
 }
 
 /**
@@ -103,7 +107,7 @@ export async function validateOutboundUrl(
   }
 
   if (options.skipDnsForTest) {
-    return { url: parsed, hostname, pinnedIp: '93.184.216.34' };
+    return { url: parsed, hostname, pinnedIp: '93.184.216.34', family: 4 };
   }
 
   const resolver =
@@ -130,5 +134,75 @@ export async function validateOutboundUrl(
     }
   }
 
-  return { url: parsed, hostname, pinnedIp: addresses[0]! };
+  const pinnedIp = addresses[0]!;
+  const family: 4 | 6 = ipaddr.parse(pinnedIp).kind() === 'ipv6' ? 6 : 4;
+  return { url: parsed, hostname, pinnedIp, family };
+}
+
+/**
+ * Builds a custom DNS lookup function that pins connections strictly to a
+ * pre-validated IP address, preventing DNS rebinding (TOCTOU) while allowing
+ * TLS SNI and certificate hostname verification to run against the real hostname.
+ */
+export function createPinnedLookup(validated: Pick<ValidatedUrl, 'hostname' | 'pinnedIp' | 'family'>): LookupFunction {
+  return (hostname, options, callback) => {
+    const requested = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (requested !== validated.hostname) {
+      callback(new AppError(403, 'SSRF_BLOCKED', `Unexpected host "${requested}" during pinned connection`) as unknown as NodeJS.ErrnoException, '', 4);
+      return;
+    }
+    if (isBlockedIp(validated.pinnedIp)) {
+      callback(new AppError(403, 'SSRF_BLOCKED', `Pinned IP "${validated.pinnedIp}" is blocked`) as unknown as NodeJS.ErrnoException, '', 4);
+      return;
+    }
+    const wantsAll = typeof options === 'object' && options !== null && Boolean(options.all);
+    if (wantsAll) {
+      const list: LookupAddress[] = [{ address: validated.pinnedIp, family: validated.family }];
+      (callback as unknown as (err: NodeJS.ErrnoException | null, addresses: LookupAddress[]) => void)(null, list);
+      return;
+    }
+    callback(null, validated.pinnedIp, validated.family);
+  };
+}
+
+export function createPinnedDispatcher(validated: ValidatedUrl, timeoutMs = 10000): Agent {
+  return new Agent({
+    connectTimeout: timeoutMs,
+    headersTimeout: timeoutMs,
+    bodyTimeout: timeoutMs,
+    connect: {
+      lookup: createPinnedLookup(validated),
+      rejectUnauthorized: true,
+      servername: validated.hostname,
+    },
+  });
+}
+
+/**
+ * Performs an HTTP/HTTPS request whose underlying TCP socket is pinned to the
+ * IP validated by `validateOutboundUrl`, preserving TLS SNI & hostname checks.
+ * Caller should invoke `close()` in a `finally` block after consuming `res.body`.
+ */
+export async function pinnedFetch(
+  validated: ValidatedUrl,
+  init: Omit<UndiciRequestInit, 'dispatcher' | 'redirect'> = {},
+  timeoutMs = 10000,
+): Promise<{ res: UndiciResponse; close: () => Promise<void> }> {
+  const dispatcher = createPinnedDispatcher(validated, timeoutMs);
+  try {
+    const res = await undiciFetch(validated.url.toString(), {
+      ...init,
+      redirect: 'manual',
+      dispatcher,
+    });
+    return {
+      res,
+      close: async () => {
+        await dispatcher.close().catch(() => {});
+      },
+    };
+  } catch (err) {
+    await dispatcher.close().catch(() => {});
+    throw err;
+  }
 }

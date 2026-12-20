@@ -78,6 +78,12 @@ services:
       ML_SERVICE_URL: http://ml-service:8000
       ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:-change_me_internal_ml_service_token_32_chars}
       PROVIDER_MODE: ${PROVIDER_MODE:-fixture}
+      DEFAULT_LLM_PROVIDER: ${DEFAULT_LLM_PROVIDER:-gemini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemma-4-26b-a4b-it}
+      GEMINI_GROUNDING_ENABLED: ${GEMINI_GROUNDING_ENABLED:-false}
+      AUDIT_JS_RENDER_ENABLED: ${AUDIT_JS_RENDER_ENABLED:-false}
+      RENDERER_SERVICE_URL: ${RENDERER_SERVICE_URL:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -92,6 +98,7 @@ services:
       retries: 10
     networks:
       - internal
+      - renderer_net
 
   worker:
     build:
@@ -109,6 +116,12 @@ services:
       ML_SERVICE_URL: http://ml-service:8000
       ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:-change_me_internal_ml_service_token_32_chars}
       PROVIDER_MODE: ${PROVIDER_MODE:-fixture}
+      DEFAULT_LLM_PROVIDER: ${DEFAULT_LLM_PROVIDER:-gemini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemma-4-26b-a4b-it}
+      GEMINI_GROUNDING_ENABLED: ${GEMINI_GROUNDING_ENABLED:-false}
+      AUDIT_JS_RENDER_ENABLED: ${AUDIT_JS_RENDER_ENABLED:-false}
+      RENDERER_SERVICE_URL: ${RENDERER_SERVICE_URL:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -120,6 +133,26 @@ services:
         condition: service_healthy
     networks:
       - internal
+      - renderer_net
+
+  renderer:
+    image: mcr.microsoft.com/playwright:v1.50.0-noble
+    profiles: ["renderer"]
+    restart: unless-stopped
+    init: true
+    mem_limit: 512m
+    cpus: "0.5"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,nosuid
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      NODE_ENV: production
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+    command: ["npx", "-y", "playwright-core", "run-server", "--port", "4010", "--host", "0.0.0.0"]
+    networks:
+      - renderer_net
 
   web:
     build:
@@ -182,4 +215,6 @@ networks:
   internal:
     driver: bridge
   public:
+    driver: bridge
+  renderer_net:
     driver: bridge

@@ -91,7 +91,7 @@ const envSchema = z.object({
   OPENROUTER_BASE_URL: z.string().url().default('https://openrouter.ai/api/v1'),
   OPENROUTER_BENCHMARK_MODELS: z
     .string()
-    .default('meta-llama/llama-3.3-70b-instruct:free')
+    .default('')
     .transform((s) =>
       s
         .split(',')
@@ -213,8 +213,16 @@ export function getGenerationModel(env: AppEnv = getEnv()): {
       model: env.GEMINI_GENERATION_MODEL.trim() || env.GEMINI_MODEL,
     };
   }
+  const orModel =
+    env.OPENROUTER_GENERATION_MODEL.trim() || env.OPENROUTER_BENCHMARK_MODELS[0];
+  if (orModel) {
+    return {
+      provider: 'openrouter',
+      model: orModel,
+    };
+  }
   return {
-    provider: 'openrouter',
-    model: env.OPENROUTER_GENERATION_MODEL.trim() || env.OPENROUTER_BENCHMARK_MODELS[0]!,
+    provider: 'gemini',
+    model: env.GEMINI_GENERATION_MODEL.trim() || env.GEMINI_MODEL,
   };
 }

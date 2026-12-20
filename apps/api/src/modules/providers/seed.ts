@@ -47,11 +47,11 @@ export async function seedSystemDefaults(): Promise<void> {
     });
   }
 
-  // 2. Keep OpenRouter models optional:
-  // Only enable/upsert if OPENROUTER_API_KEY is configured or DEFAULT_LLM_PROVIDER=openrouter.
+  // 2. Keep OpenRouter models strictly optional:
+  // Only seed when OPENROUTER_API_KEY AND OPENROUTER_BENCHMARK_MODELS are explicitly configured.
   // Never delete historical OpenRouter LlmModel rows already present in DB!
   const shouldSeedOpenRouter =
-    Boolean(env.OPENROUTER_API_KEY.trim()) || env.DEFAULT_LLM_PROVIDER === 'openrouter';
+    Boolean(env.OPENROUTER_API_KEY.trim()) && env.OPENROUTER_BENCHMARK_MODELS.length > 0;
 
   if (shouldSeedOpenRouter) {
     for (const modelId of env.OPENROUTER_BENCHMARK_MODELS) {

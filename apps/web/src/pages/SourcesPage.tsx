@@ -2,10 +2,16 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
-import { EvidenceBadge, SampleSize } from '../components/EvidenceBadge';
+import {
+  EvidenceBadge,
+  EvidenceStrip,
+  SampleSize,
+  type EvidenceSummaryData,
+} from '../components/EvidenceBadge';
 import { apiFetch } from '../lib/api';
 
 interface DomainsResponse {
+  evidence?: EvidenceSummaryData | null;
   webSearchDomains: {
     evidenceType: 'WEB_SEARCH';
     n: number;
@@ -18,6 +24,11 @@ interface DomainsResponse {
       category: string;
       ownership: string;
     }>;
+  };
+  searchGroundingDomains?: {
+    evidenceType: 'SEARCH_GROUNDING';
+    n: number;
+    items: Array<{ domain: string; count: number }>;
   };
   providerCitationDomains?: {
     evidenceType: 'PROVIDER_CITATION';
@@ -36,11 +47,19 @@ const PAGE_SIZE = 20;
 export function SourcesPage() {
   const { orgId } = useParams<{ orgId: string }>();
   const [searchTerm, setSearchTerm] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
   const [page, setPage] = useState(1);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['domains', orgId],
-    queryFn: () => apiFetch<DomainsResponse>(`/orgs/${orgId}/analytics/domains`),
+    queryKey: ['domains', orgId, fromDate, toDate],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (fromDate) params.set('from', fromDate);
+      if (toDate) params.set('to', toDate);
+      const qs = params.toString();
+      return apiFetch<DomainsResponse>(`/orgs/${orgId}/analytics/domains${qs ? `?${qs}` : ''}`);
+    },
     enabled: Boolean(orgId),
   });
 
@@ -62,15 +81,76 @@ export function SourcesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="border-b border-[#262633] pb-4">
-        <h1 className="text-xl font-semibold tracking-tight text-[#F5F5F7]">Source &amp; Domain Intelligence</h1>
-        <p className="mt-1 text-xs text-[#A1A1B0]">
-          Independent Tavily web search domains are strictly separated from provider citations and unverified URLs written by LLMs.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#262633] pb-4">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight text-[#F5F5F7]">Source &amp; Domain Intelligence</h1>
+          <p className="mt-1 text-xs text-[#A1A1B0]">
+            Independent web search domains, search grounding chunks, provider-returned citations, and unverified model-stated URLs are strictly separated and never pooled. Measured via provider API; not consumer AI apps.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <EvidenceBadge type="WEB_SEARCH" />
+          <EvidenceBadge type="SEARCH_GROUNDING" />
+          <EvidenceBadge type="PROVIDER_CITATION" />
+          <EvidenceBadge type="MODEL_STATED_URL" />
+        </div>
       </div>
 
-      {/* Tavily Web Search Domains */}
-      <div className="overflow-hidden rounded-xl border border-[#262633] bg-[#121216]">
+      {/* Provenance Strip + Date Filter */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <EvidenceStrip
+          evidence={data?.evidence}
+          fallbackPromptCount={data?.webSearchDomains.items[0]?.promptCount ?? 0}
+          fallbackResponseCount={
+            (data?.webSearchDomains.n ?? 0) +
+            (data?.searchGroundingDomains?.n ?? 0) +
+            (data?.providerCitationDomains?.n ?? 0) +
+            (data?.modelStatedDomains.n ?? 0)
+          }
+          className="flex-1"
+        />
+        <div className="flex items-center gap-2 rounded-xl border border-[#262633] bg-[#121216] px-3 py-2 text-xs">
+          <label className="inline-flex items-center gap-1.5 text-[#717182]">
+            <span>From</span>
+            <input
+              type="date"
+              value={fromDate}
+              onChange={(e) => {
+                setFromDate(e.target.value);
+                setPage(1);
+              }}
+              className="rounded-md border border-[#343446] bg-[#18181F] px-2 py-1 text-xs text-[#F5F5F7]"
+            />
+          </label>
+          <label className="inline-flex items-center gap-1.5 text-[#717182]">
+            <span>To</span>
+            <input
+              type="date"
+              value={toDate}
+              onChange={(e) => {
+                setToDate(e.target.value);
+                setPage(1);
+              }}
+              className="rounded-md border border-[#343446] bg-[#18181F] px-2 py-1 text-xs text-[#F5F5F7]"
+            />
+          </label>
+          {(fromDate || toDate) && (
+            <button
+              type="button"
+              onClick={() => {
+                setFromDate('');
+                setToDate('');
+              }}
+              className="rounded-md border border-[#262633] px-2 py-1 text-[11px] text-[#A1A1B0] hover:bg-[#18181F]"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Independent Web Search Domains */}
+      <div className="overflow-hidden rounded-xl border border-sky-500/20 bg-[#121216]">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#262633] px-5 py-3.5">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-sm font-semibold text-[#F5F5F7]">Independent Web Search Domains</h2>
@@ -102,7 +182,7 @@ export function SourcesPage() {
                 <th className="px-5 py-2.5 font-medium">Domain</th>
                 <th className="px-4 py-2.5 font-medium">Category</th>
                 <th className="px-4 py-2.5 font-medium">Ownership</th>
-                <th className="px-4 py-2.5 text-right font-medium">Mentions</th>
+                <th className="px-4 py-2.5 text-right font-medium">Appearances</th>
                 <th className="px-4 py-2.5 text-right font-medium">Mean Rank</th>
                 <th className="px-5 py-2.5 text-right font-medium">Share</th>
               </tr>
@@ -186,9 +266,37 @@ export function SourcesPage() {
         )}
       </div>
 
-      {/* Separate Provider Citations & Model-Stated URLs */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="rounded-xl border border-[#262633] bg-[#121216] p-5">
+      {/* Three Strictly Separated LLM Citation / Grounding Evidence Panels */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="rounded-xl border border-teal-500/25 bg-[#121216] p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-[#F5F5F7]">Search Grounding Domains</h2>
+            <div className="flex items-center gap-2">
+              <EvidenceBadge type="SEARCH_GROUNDING" />
+              <SampleSize n={data?.searchGroundingDomains?.n ?? 0} min={1} unit="chunks" />
+            </div>
+          </div>
+          <p className="mb-3 text-[11px] text-[#717182]">
+            Grounding chunks returned by search-grounded model calls (e.g., Google Search grounding). Never mixed with ungrounded answers or Tavily search.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {(data?.searchGroundingDomains?.items ?? []).map((d) => (
+              <span
+                key={d.domain}
+                className="rounded border border-teal-500/25 bg-teal-500/10 px-2.5 py-1 font-mono text-xs text-teal-300"
+              >
+                {d.domain} ({d.count})
+              </span>
+            ))}
+            {(data?.searchGroundingDomains?.items ?? []).length === 0 && (
+              <span className="text-xs text-[#717182]">
+                No search-grounding chunks recorded yet.
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-emerald-500/25 bg-[#121216] p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-[#F5F5F7]">Provider-Returned Citations</h2>
             <div className="flex items-center gap-2">
@@ -196,6 +304,9 @@ export function SourcesPage() {
               <SampleSize n={data?.providerCitationDomains?.n ?? 0} min={1} unit="URLs" />
             </div>
           </div>
+          <p className="mb-3 text-[11px] text-[#717182]">
+            Structured citation annotations explicitly returned by the LLM provider API metadata.
+          </p>
           <div className="flex flex-wrap gap-2">
             {(data?.providerCitationDomains?.items ?? []).map((d) => (
               <span
@@ -211,7 +322,7 @@ export function SourcesPage() {
           </div>
         </div>
 
-        <div className="rounded-xl border border-[#262633] bg-[#121216] p-5">
+        <div className="rounded-xl border border-amber-500/25 bg-[#121216] p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-[#F5F5F7]">Model-Stated Domains (Unverified)</h2>
             <div className="flex items-center gap-2">
@@ -219,6 +330,9 @@ export function SourcesPage() {
               <SampleSize n={data?.modelStatedDomains.n ?? 0} min={1} unit="URLs" />
             </div>
           </div>
+          <p className="mb-3 text-[11px] text-[#717182]">
+            URLs written inline by LLMs inside answer prose. Unverified; models may hallucinate URLs.
+          </p>
           <div className="flex flex-wrap gap-2">
             {(data?.modelStatedDomains.items ?? []).map((d) => (
               <span

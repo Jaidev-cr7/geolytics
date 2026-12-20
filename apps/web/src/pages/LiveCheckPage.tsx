@@ -8,16 +8,18 @@ import {
   Clock,
   ExternalLink,
   Globe,
+  Info,
   Loader2,
   Radar,
   Search,
   Sparkles,
 } from 'lucide-react';
-import { EvidenceBadge, SampleSize } from '../components/EvidenceBadge';
+import { EvidenceBadge, ModelRoutingBadge, SampleSize } from '../components/EvidenceBadge';
 import { apiFetch, ApiError } from '../lib/api';
 
 interface LlmModel {
   id: string;
+  provider?: string;
   modelIdentifier: string;
   displayName: string;
 }
@@ -31,10 +33,18 @@ interface BatchDetail {
     providerRuns: Array<{
       id: string;
       status: string;
+      providerKey?: string;
       errorMessage: string | null;
       prompt: { id: string; text: string };
-      llmModel: { id: string; modelIdentifier: string; displayName: string };
-      aiResponse: { id: string; analysisStatus: string; latencyMs: number } | null;
+      llmModel: { id: string; provider?: string; modelIdentifier: string; displayName: string };
+      aiResponse: {
+        id: string;
+        analysisStatus: string;
+        latencyMs: number;
+        requestedModel?: string;
+        servedModel?: string;
+        modelRouting?: string;
+      } | null;
     }>;
     searchRuns: Array<{
       id: string;
@@ -48,7 +58,10 @@ interface BatchDetail {
 
 interface ResponseSummary {
   id: string;
+  provider?: string;
+  requestedModel?: string;
   servedModel: string;
+  modelRouting?: string;
   createdAt: string;
   latencyMs: number;
   prompt: { id: string; text: string };
@@ -62,7 +75,10 @@ interface ResponseSummary {
 interface ResponseDetail {
   response: {
     id: string;
+    provider?: string;
+    requestedModel?: string;
     servedModel: string;
+    modelRouting?: string;
     textPlain: string;
     textRaw: string;
     latencyMs: number;
@@ -85,6 +101,8 @@ interface ResponseDetail {
   };
   sources: {
     providerCitations: { items: Array<{ id: string; url: string; domain: string; title: string | null }> };
+    searchGrounding?: { items: Array<{ id: string; url: string; domain: string; title?: string | null }> };
+    searchGroundingCitations?: { items: Array<{ id: string; url: string; domain: string; title?: string | null }> };
     modelStatedUrls: { items: Array<{ id: string; url: string; domain: string }> };
     webSearchEvidence: {
       searchRunId: string | null;
@@ -124,7 +142,7 @@ function derivePipelineStage(detail?: BatchDetail['batch']): PipelineStage {
   const resp = pr?.aiResponse;
 
   if (detail.status === 'COMPLETED' || detail.status === 'PARTIAL') {
-    if (resp && resp.analysisStatus !== 'COMPLETED' && resp.analysisStatus !== 'FAILED') {
+    if (resp && resp.analysisStatus !== 'COMPLETED' && resp.analysisStatus !== 'SUCCEEDED' && resp.analysisStatus !== 'FAILED') {
       return 'ANALYSING';
     }
     return 'COMPLETED';
@@ -161,7 +179,7 @@ export function LiveCheckPage() {
   const [country, setCountry] = useState('IN');
   const [activeBatchId, setActiveBatchId] = useState<string | null>(null);
   const [selectedResponseId, setSelectedResponseId] = useState<string | null>(initialResponseId);
-  const [evidenceTab, setEvidenceTab] = useState<'web' | 'provider' | 'stated'>('web');
+  const [evidenceTab, setEvidenceTab] = useState<'web' | 'grounding' | 'provider' | 'stated'>('web');
   const [error, setError] = useState<string | null>(null);
 
   const { data: modelsData } = useQuery({
@@ -182,7 +200,6 @@ export function LiveCheckPage() {
     enabled: Boolean(orgId),
   });
 
-  // Poll active batch until terminal + analysis complete
   const { data: batchData } = useQuery({
     queryKey: ['live-check-batch', orgId, activeBatchId],
     queryFn: () => apiFetch<BatchDetail>(`/orgs/${orgId}/runs/${activeBatchId}`),
@@ -210,7 +227,7 @@ export function LiveCheckPage() {
     queryKey: ['live-check-response', orgId, selectedResponseId],
     queryFn: () => apiFetch<ResponseDetail>(`/orgs/${orgId}/responses/${selectedResponseId}`),
     enabled: Boolean(orgId && selectedResponseId),
-    refetchInterval: (query) => {
+    refetchInterval: () => {
       if (!activeBatchId) return false;
       const st = liveStage;
       return st === 'ANALYSING' || st === 'COLLECTING' ? 2500 : false;
@@ -231,7 +248,6 @@ export function LiveCheckPage() {
         throw new Error('No enabled LLM model is available.');
       }
 
-      // Reuse existing prompt ID if unchanged, otherwise save via existing prompts API (auto-classifies intent)
       let promptId = linkedPromptId;
       if (!promptId || trimmed !== initialQ.trim()) {
         const created = await apiFetch<{ prompt: { id: string } }>(`/orgs/${orgId}/prompts`, {
@@ -294,6 +310,11 @@ export function LiveCheckPage() {
     return Array.from(byBrand.values()).sort((a, b) => b.count - a.count);
   }, [responseDetail]);
 
+  const groundingItems =
+    responseDetail?.sources.searchGrounding?.items ??
+    responseDetail?.sources.searchGroundingCitations?.items ??
+    [];
+
   const stages: Array<{ key: PipelineStage; label: string }> = [
     { key: 'QUEUED', label: 'Queued' },
     { key: 'COLLECTING', label: 'Collecting' },
@@ -307,17 +328,35 @@ export function LiveCheckPage() {
       {/* Page Header */}
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#262633] pb-4">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Radar className="h-5 w-5 text-[#8B5CF6]" strokeWidth={1.75} />
             <h1 className="text-xl font-semibold tracking-tight text-[#F5F5F7]">Live Brand Check</h1>
+            <span className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+              Single-sample observation (n=1)
+            </span>
           </div>
           <p className="mt-1 text-xs text-[#A1A1B0]">
-            Run a real, traceable visibility check through OpenRouter, Tavily web search, and entity-aware sentiment analysis.
+            Run an immediate single-sample observation through your configured LLM provider API (Google Gemini/Gemma or OpenRouter), Tavily web search, and entity-aware sentiment analysis. Measured via provider API; not consumer AI apps.
           </p>
         </div>
         <div className="flex items-center gap-2">
           <EvidenceBadge type="LLM_BENCHMARK" />
           <EvidenceBadge type="WEB_SEARCH" />
+        </div>
+      </div>
+
+      {/* Single-Sample Observation Disclaimer */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+        <div className="flex items-start gap-2.5">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+          <div>
+            <span className="font-semibold">Single-sample observation — not a statistical trend:</span>{' '}
+            LLM outputs are stochastic. Use Live Check for quick qualitative inspection; use{' '}
+            <Link to={`/app/${orgId}/runs`} className="underline hover:text-white">
+              Benchmark Runs
+            </Link>{' '}
+            with 3–5 repetitions across 20+ prompts for confidence intervals and period comparisons.
+          </div>
         </div>
       </div>
 
@@ -376,7 +415,7 @@ export function LiveCheckPage() {
                 onChange={(e) => setIncludeLlm(e.target.checked)}
                 className="h-3.5 w-3.5 rounded accent-[#7C3AED]"
               />
-              <span>LLM Benchmark</span>
+              <span>LLM Benchmark (1 rep)</span>
             </label>
 
             {includeLlm && (
@@ -388,6 +427,7 @@ export function LiveCheckPage() {
               >
                 {(modelsData?.models ?? []).map((m) => (
                   <option key={m.id} value={m.id}>
+                    {m.provider ? `[${m.provider}] ` : ''}
                     {m.displayName || m.modelIdentifier}
                   </option>
                 ))}
@@ -401,7 +441,7 @@ export function LiveCheckPage() {
                 onChange={(e) => setIncludeSearch(e.target.checked)}
                 className="h-3.5 w-3.5 rounded accent-[#7C3AED]"
               />
-              <span>Tavily Web Evidence</span>
+              <span>Independent Web Search</span>
             </label>
 
             <div className="inline-flex items-center gap-1.5">
@@ -432,7 +472,7 @@ export function LiveCheckPage() {
             ) : (
               <Radar className="h-3.5 w-3.5" />
             )}
-            <span>{runLiveCheck.isPending ? 'Dispatching…' : 'Run Live Check'}</span>
+            <span>{runLiveCheck.isPending ? 'Dispatching…' : 'Run Single-Sample Check'}</span>
           </button>
         </div>
 
@@ -449,10 +489,7 @@ export function LiveCheckPage() {
 
       {/* Genuine Pipeline Progress Tracker */}
       {activeBatchId && (
-        <div
-          role="status"
-          className="rounded-xl border border-[#262633] bg-[#121216] p-4"
-        >
+        <div role="status" className="rounded-xl border border-[#262633] bg-[#121216] p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-[#F5F5F7]">
               {liveStage === 'COMPLETED' ? (
@@ -527,7 +564,7 @@ export function LiveCheckPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#262633] pb-3">
                     <div className="min-w-0">
                       <div className="text-[11px] font-medium uppercase tracking-wider text-[#717182]">
-                        Benchmark Question
+                        Single-Sample Benchmark Question
                       </div>
                       <h2 className="mt-0.5 text-sm font-semibold text-[#F5F5F7]">
                         {responseDetail.response.prompt.text}
@@ -535,11 +572,25 @@ export function LiveCheckPage() {
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <EvidenceBadge type="LLM_BENCHMARK" model={responseDetail.response.servedModel} />
+                      {responseDetail.response.modelRouting && (
+                        <ModelRoutingBadge
+                          routing={responseDetail.response.modelRouting}
+                          requestedModel={responseDetail.response.requestedModel}
+                          servedModel={responseDetail.response.servedModel}
+                        />
+                      )}
                       <span className="rounded border border-[#262633] bg-[#18181F] px-2 py-0.5 font-mono text-[11px] tabular-nums text-[#A1A1B0]">
                         {responseDetail.response.latencyMs} ms
                       </span>
                     </div>
                   </div>
+                  {(responseDetail.response.provider || responseDetail.response.requestedModel) && (
+                    <div className="mt-2 font-mono text-[11px] text-[#717182]">
+                      Provider: {responseDetail.response.provider ?? '—'} · Requested:{' '}
+                      {responseDetail.response.requestedModel ?? responseDetail.response.servedModel} → Served:{' '}
+                      {responseDetail.response.servedModel}
+                    </div>
+                  )}
                   <div className="mt-4 max-h-[420px] overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed text-[#D4D4DE]">
                     {responseDetail.response.textPlain || responseDetail.response.textRaw}
                   </div>
@@ -548,10 +599,11 @@ export function LiveCheckPage() {
                 {/* Separated Source Evidence Tabs */}
                 <div className="rounded-xl border border-[#262633] bg-[#121216] p-5">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#262633] pb-3">
-                    <div className="flex items-center gap-1.5" role="tablist" aria-label="Evidence sources">
+                    <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Evidence sources">
                       {(
                         [
-                          ['web', `Tavily Web (${responseDetail.sources.webSearchEvidence.items.length})`, Globe],
+                          ['web', `Web Search (${responseDetail.sources.webSearchEvidence.items.length})`, Globe],
+                          ['grounding', `Search Grounding (${groundingItems.length})`, Sparkles],
                           ['provider', `Provider Citations (${responseDetail.sources.providerCitations.items.length})`, Sparkles],
                           ['stated', `Model-Stated URLs (${responseDetail.sources.modelStatedUrls.items.length})`, Search],
                         ] as const
@@ -599,13 +651,35 @@ export function LiveCheckPage() {
                                 {item.ownership}
                               </span>
                             </div>
-                            <p className="mt-1 text-[11px] leading-relaxed text-[#A1A1B0] line-clamp-2">
+                            <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[#A1A1B0]">
                               {item.snippet}
                             </p>
                           </div>
                         ))}
                         {responseDetail.sources.webSearchEvidence.items.length === 0 && (
-                          <p className="py-4 text-xs text-[#717182]">No Tavily web search results recorded for this run.</p>
+                          <p className="py-4 text-xs text-[#717182]">No independent web search results recorded for this run.</p>
+                        )}
+                      </>
+                    )}
+
+                    {evidenceTab === 'grounding' && (
+                      <>
+                        {groundingItems.map((c) => (
+                          <a
+                            key={c.id}
+                            href={c.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="flex items-center justify-between rounded-lg border border-teal-500/25 bg-teal-500/10 px-3 py-2 text-xs text-teal-200 hover:border-teal-400/40"
+                          >
+                            <span className="truncate">{c.title || c.url}</span>
+                            <span className="ml-2 shrink-0 font-mono text-[11px] text-teal-300">{c.domain}</span>
+                          </a>
+                        ))}
+                        {groundingItems.length === 0 && (
+                          <p className="py-4 text-xs text-[#717182]">
+                            No search-grounding chunks were returned for this model call.
+                          </p>
                         )}
                       </>
                     )}
@@ -662,10 +736,7 @@ export function LiveCheckPage() {
 
                   <div className="mt-3 space-y-2">
                     {brandSummary.map((b) => (
-                      <div
-                        key={b.name}
-                        className="rounded-lg border border-[#262633] bg-[#18181F] p-3"
-                      >
+                      <div key={b.name} className="rounded-lg border border-[#262633] bg-[#18181F] p-3">
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-2">
                             <span className="text-xs font-semibold text-[#F5F5F7]">{b.name}</span>
@@ -679,9 +750,7 @@ export function LiveCheckPage() {
                               {b.kind}
                             </span>
                           </div>
-                          <span className="font-mono text-xs tabular-nums text-[#A1A1B0]">
-                            {b.count}×
-                          </span>
+                          <span className="font-mono text-xs tabular-nums text-[#A1A1B0]">{b.count}×</span>
                         </div>
                         <div className="mt-2 flex flex-wrap gap-1.5">
                           {Object.entries(b.labels).map(([label, cnt]) => (
@@ -742,19 +811,16 @@ export function LiveCheckPage() {
         </div>
       )}
 
-      {/* Recent Completed Observations (Read-Only Quick Inspect — 0 credits spent) */}
+      {/* Recent Completed Observations */}
       <div className="rounded-xl border border-[#262633] bg-[#121216] p-5">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-sm font-semibold text-[#F5F5F7]">Recent Recorded Checks</h2>
+            <h2 className="text-sm font-semibold text-[#F5F5F7]">Recent Recorded Observations</h2>
             <p className="mt-0.5 text-xs text-[#717182]">
               Select any persisted benchmark response to inspect mentions, sentiment, and evidence immediately.
             </p>
           </div>
-          <Link
-            to={`/app/${orgId}/runs`}
-            className="text-xs font-medium text-[#A855F7] hover:text-[#C4B5FD]"
-          >
+          <Link to={`/app/${orgId}/runs`} className="text-xs font-medium text-[#A855F7] hover:text-[#C4B5FD]">
             All Run Batches →
           </Link>
         </div>
@@ -789,7 +855,7 @@ export function LiveCheckPage() {
           })}
           {(recentResponses?.responses ?? []).length === 0 && (
             <div className="col-span-2 py-6 text-center text-xs text-[#717182]">
-              No recorded LLM checks yet. Ask a question above and click Run Live Check.
+              No recorded LLM observations yet. Ask a question above and click Run Single-Sample Check.
             </div>
           )}
         </div>

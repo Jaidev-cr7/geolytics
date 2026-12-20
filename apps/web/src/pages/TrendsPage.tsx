@@ -14,15 +14,25 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { EvidenceBadge, SampleSize } from '../components/EvidenceBadge';
-import { apiFetch } from '../lib/api';
+import {
+  ChangeStatusBadge,
+  EvidenceBadge,
+  EvidenceStrip,
+  SampleSize,
+  type EvidenceSummaryData,
+} from '../components/EvidenceBadge';
+import { apiFetch, type PeriodComparisonData } from '../lib/api';
 
 interface TrendPoint {
   bucket: string;
   servedModel: string;
+  provider?: string;
   seriesKey: string;
   seriesLabel: string;
   mentionRate: number;
+  mentionRateCi?: { lower: number; upper: number } | null;
+  ciLower?: number;
+  ciUpper?: number;
   promptCount: number;
   responseCount: number;
   insufficientData: boolean;
@@ -30,14 +40,27 @@ interface TrendPoint {
 
 interface TrendsResponse {
   evidenceType: 'LLM_BENCHMARK';
+  disclaimer?: string;
   n: number;
   groupBy: 'brand' | 'competitor' | 'content_format';
   granularity: 'day' | 'week';
   models: string[];
+  evidence?: EvidenceSummaryData | null;
+  periodComparison?: PeriodComparisonData | null;
   points: TrendPoint[];
 }
 
 const SERIES_COLORS = ['#8B5CF6', '#34D399', '#FBBF24', '#38BDF8', '#FB7185', '#C084FC'];
+
+function getPointCi(pt: TrendPoint): { lower: number; upper: number } | null {
+  if (pt.mentionRateCi && typeof pt.mentionRateCi.lower === 'number' && typeof pt.mentionRateCi.upper === 'number') {
+    return pt.mentionRateCi;
+  }
+  if (typeof pt.ciLower === 'number' && typeof pt.ciUpper === 'number') {
+    return { lower: pt.ciLower, upper: pt.ciUpper };
+  }
+  return null;
+}
 
 export function TrendsPage() {
   const { orgId } = useParams<{ orgId: string }>();
@@ -45,6 +68,7 @@ export function TrendsPage() {
   const [granularity, setGranularity] = useState<'day' | 'week'>('day');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
+  const [chosenModel, setChosenModel] = useState('');
 
   const { data, isLoading } = useQuery({
     queryKey: ['trends', orgId, groupBy, granularity, fromDate, toDate],
@@ -57,7 +81,8 @@ export function TrendsPage() {
     enabled: Boolean(orgId),
   });
 
-  const selectedModel = data?.models[0];
+  const models = data?.models ?? [];
+  const selectedModel = chosenModel && models.includes(chosenModel) ? chosenModel : models[0];
   const filteredPoints = (data?.points ?? []).filter(
     (p) => !selectedModel || p.servedModel === selectedModel,
   );
@@ -72,7 +97,6 @@ export function TrendsPage() {
   const chartRows = Array.from(bucketMap.values());
   const isSingleBucket = chartRows.length === 1;
 
-  // Build snapshot bar data when only 1 date bucket is available
   const snapshotData = isSingleBucket
     ? filteredPoints.map((pt) => ({
         name: pt.seriesLabel,
@@ -88,14 +112,33 @@ export function TrendsPage() {
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-[#F5F5F7]">Historical Visibility Trends</h1>
           <p className="mt-1 text-xs text-[#A1A1B0]">
-            Track genuine mention-rate changes across dates for your brand, competitors, and answer formats.
+            Track genuine mention-rate changes across dates with prompt-level 95% bootstrap confidence intervals. Measured via provider API; not consumer AI apps.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <EvidenceBadge type="LLM_BENCHMARK" model={selectedModel} />
           <SampleSize n={data?.n ?? 0} unit="responses" />
+          {data?.periodComparison && (
+            <ChangeStatusBadge
+              status={data.periodComparison.status}
+              delta={data.periodComparison.delta ?? data.periodComparison.pointDelta}
+              ciLower={data.periodComparison.ciLower}
+              ciUpper={data.periodComparison.ciUpper}
+              pValue={data.periodComparison.pValue}
+              adjustedPValue={data.periodComparison.adjustedPValue}
+              exploratory={data.periodComparison.exploratory}
+            />
+          )}
         </div>
       </div>
+
+      {/* Evidence Provenance Strip */}
+      <EvidenceStrip
+        evidence={data?.evidence}
+        fallbackPromptCount={filteredPoints[0]?.promptCount ?? 0}
+        fallbackResponseCount={data?.n ?? 0}
+        fallbackModels={models}
+      />
 
       {/* Controls Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#262633] bg-[#121216] p-3.5">
@@ -140,6 +183,21 @@ export function TrendsPage() {
               </button>
             ))}
           </div>
+
+          {models.length > 1 && (
+            <select
+              aria-label="Served model filter"
+              value={selectedModel ?? ''}
+              onChange={(e) => setChosenModel(e.target.value)}
+              className="rounded-md border border-[#343446] bg-[#18181F] px-2.5 py-1.5 font-mono text-xs text-[#F5F5F7]"
+            >
+              {models.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -187,11 +245,11 @@ export function TrendsPage() {
             </div>
           </div>
           <Link
-            to={`/app/${orgId}/live-check`}
+            to={`/app/${orgId}/runs`}
             className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-amber-400/30 bg-[#18181F] px-3 py-1.5 text-xs font-medium text-[#F5F5F7] hover:bg-[#20202A]"
           >
             <Radar className="h-3.5 w-3.5 text-[#8B5CF6]" />
-            <span>Run New Check</span>
+            <span>Launch Benchmark Run</span>
           </Link>
         </div>
       )}
@@ -292,6 +350,53 @@ export function TrendsPage() {
           </div>
         )}
       </div>
+
+      {/* Bucket Confidence Interval Breakdown */}
+      {filteredPoints.length > 0 && (
+        <div className="overflow-hidden rounded-xl border border-[#262633] bg-[#121216]">
+          <div className="flex items-center justify-between border-b border-[#262633] px-5 py-3">
+            <div>
+              <h2 className="text-sm font-semibold text-[#F5F5F7]">Bucket-Level Bootstrap Confidence Intervals</h2>
+              <p className="text-[11px] text-[#717182]">
+                Per-bucket mention rates with prompt-level 95% bootstrap CIs and sample sufficiency checks.
+              </p>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-[#262633] bg-[#18181F] text-[11px] uppercase tracking-wider text-[#717182]">
+                <tr>
+                  <th className="px-5 py-2.5 font-medium">Bucket</th>
+                  <th className="px-4 py-2.5 font-medium">Series</th>
+                  <th className="px-4 py-2.5 text-right font-medium">Mention Rate</th>
+                  <th className="px-4 py-2.5 text-right font-medium">95% Bootstrap CI</th>
+                  <th className="px-5 py-2.5 text-right font-medium">Sample Size</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#262633]">
+                {filteredPoints.slice(-30).map((pt) => {
+                  const ci = getPointCi(pt);
+                  return (
+                    <tr key={`${pt.bucket}-${pt.seriesKey}-${pt.servedModel}`} className="hover:bg-[#18181F]">
+                      <td className="px-5 py-2 font-mono text-[#A1A1B0]">{pt.bucket}</td>
+                      <td className="px-4 py-2 font-medium text-[#F5F5F7]">{pt.seriesLabel}</td>
+                      <td className="px-4 py-2 text-right font-mono tabular-nums text-[#F5F5F7]">
+                        {(pt.mentionRate * 100).toFixed(1)}%
+                      </td>
+                      <td className="px-4 py-2 text-right font-mono tabular-nums text-[#A1A1B0]">
+                        {ci ? `[${(ci.lower * 100).toFixed(1)}%, ${(ci.upper * 100).toFixed(1)}%]` : '—'}
+                      </td>
+                      <td className="px-5 py-2 text-right">
+                        <SampleSize n={pt.promptCount} unit="prompts" />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

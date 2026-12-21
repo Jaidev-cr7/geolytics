@@ -75,9 +75,9 @@ test-results/
 .env.local
 .env.*.local
 
-# Internal planning docs
-PLAN.md
-*PLAN*.md
+# Markdown docs (only root README.md is tracked)
+*.md
+!/README.md
 
 # Logs, temp & OS files
 *.log

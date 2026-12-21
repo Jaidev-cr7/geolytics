@@ -17,31 +17,29 @@ It helps teams measure how their brand and competitors appear in **controlled LL
    - Longest-match exact/alias/fuzzy entity extraction with disambiguation.
    - Multi-aspect detection (`PRICING`, `SUPPORT`, `EASE_OF_USE`, `FEATURES`, `PERFORMANCE`, `SECURITY_PRIVACY`, `INTEGRATIONS`, `RELIABILITY`, `GENERAL`).
    - Target-brand & aspect-conditioned 4-class sentiment classification (`POSITIVE`, `NEGATIVE`, `NEUTRAL`, `MIXED`) via the FastAPI ML service, supporting both the pretrained DistilBERT baseline and hot-swappable custom fine-tuned DistilBERT checkpoints.
-5. **Analytics & Competitor Intelligence:** Visibility rate, share of voice, sentiment distribution by brand and aspect, competitor comparisons, historical trend series (daily/weekly), and source/domain citation breakdowns.
+5. **Analytics, Statistical Confidence & Competitor Intelligence:** Prompt-level averaged visibility rate and share of voice with 2,000-resample seeded bootstrap confidence intervals, paired period-over-period comparisons (`SUPPORTED`, `INCONCLUSIVE`, `INSUFFICIENT_EVIDENCE`) with Benjamini-Hochberg FDR adjustment, mention-level net sentiment, requested-vs-served model routing breakdowns, historical trends, and source/domain citation breakdowns.
 6. **Opportunities & Content Briefs:** Explainable GEO opportunity detection and evidence-backed content brief generation.
-7. **SSRF-Guarded Website GEO Audits:** Static HTML crawler limited to the registered primary brand domain (up to 25 pages, `robots.txt`-compliant, private-IP/SSRF-protected) checking metadata, headings, structured data, and crawlability.
-8. **Annotation Export & Custom Model Registry:** Uncertainty-prioritized CSV export for labelling, reproducible Colab DistilBERT fine-tuning (`ml-training/`), safetensors-only model validation/import CLI, and versioned activation with baseline fallback.
+7. **IP-Pinned SSRF-Guarded & JS-Rendered Website GEO Audits:** Static HTML and optional isolated Playwright/Chromium JS-rendered auditing across the primary brand domain and registered public competitor domains (`robots.txt`-compliant, IP-pinned DNS-rebinding protection across redirects, private-IP/localhost blocking), with canonical, heading, Schema.org, internal-linking checks, `OBSERVED` / `RECOMMENDATION` / `INFERRED` classification, and historical audit diffs.
+8. **Human Gold Set Evaluation & Custom Model Registry:** Separate uncertainty-prioritized Active Learning exports and unbiased stratified Gold Set sampling, blind multi-reviewer annotation and adjudication with Cohen's kappa / Krippendorff's alpha, `/v1/evaluate` macro-F1 & calibration reporting, Gold Set promotion gating, reproducible Colab DistilBERT fine-tuning (`ml-training/`), safetensors-only model validation/import CLI, and versioned activation with baseline fallback.
 
 ---
 
 ## Architecture & Technology Stack
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for detailed architecture, database ER design, and metric definitions.
-
 ### Service Interaction Flow
 
 1. **React Frontend (`apps/web`) → Nginx → Express API (`apps/api`):** The browser loads the React SPA served by Nginx on port `8080`, which reverse-proxies `/api/v1/*` requests to the Express API over the internal Docker network with session-cookie and CSRF authentication.
-2. **Express API (`apps/api`) → PostgreSQL & Redis:** The API handles tenant-scoped CRUD, auth/RBAC, analytics queries, and enqueues asynchronous jobs (LLM benchmarks, Tavily searches, mention analysis, opportunity detection, website audits) onto BullMQ queues backed by Redis.
+2. **Express API (`apps/api`) → PostgreSQL & Redis:** The API handles tenant-scoped CRUD, auth/RBAC, AES-256-GCM encrypted BYOK credentials, analytics queries, and enqueues asynchronous jobs (LLM benchmarks, SearXNG independent web searches, non-destructive mention analysis, opportunity detection, website audits) onto BullMQ queues backed by Redis.
 3. **BullMQ Worker (`apps/api`) → External Providers, Internal SearXNG & FastAPI ML Service (`ml-service`):** The worker executes queued Google Gemini API benchmark calls (with atomic Redis Lua budgets, distributed circuit breakers, and `Retry-After` backoff) and self-hosted SearXNG web searches (`http://searxng:8080`, concurrency 1, 1.5s pacing, 24h Redis cache), persists raw observations to PostgreSQL, and calls the internal FastAPI ML service (`http://ml-service:8000` with `X-Internal-Token`) for entity extraction, aspect detection, embeddings, and 4-class sentiment inference using the active model.
 4. **FastAPI ML Service (`ml-service`) → Persistent `ml_artifacts` Volume:** Runs CPU-only PyTorch/Transformers inference inside the internal Docker network, loads staged Safetensors checkpoints from `/artifacts/sentiment/`, persists the active model pointer in `/artifacts/sentiment/active_model.json`, and retains `distilbert-baseline (baseline-v1)` as a built-in fallback.
 
 | Layer | Stack | Role |
 |---|---|---|
 | **Frontend (`apps/web`)** | React 18, TypeScript, Vite, Tailwind CSS, TanStack Query, React Router, Recharts, Nginx | Multi-tenant SPA served on `http://localhost:8080` |
-| **Backend API (`apps/api`)** | Node.js 20, Express, TypeScript, Prisma 5, Zod, Pino, Helmet | REST API (`/api/v1`), auth/CSRF, RBAC, provider budget controls, model registry endpoints |
-| **Background Worker (`apps/api`)** | BullMQ 5 + Redis 7 | Asynchronous LLM execution, Tavily search runs, entity/sentiment analysis, opportunity detection, website audits |
-| **Database** | PostgreSQL 16 + `pgvector` | Normalized multi-tenant schema, mentions, citations, web sources, sentiment predictions, model versions, audit logs |
-| **ML Service (`ml-service`)** | Python 3.11, FastAPI, Uvicorn, PyTorch (CPU), Hugging Face Transformers, Safetensors | Internal-network NLP service (`/v1/entities/extract`, `/v1/aspects/detect`, `/v1/sentiment/predict`, `/v1/embeddings`, `/v1/models/activate`) |
+| **Backend API (`apps/api`)** | Node.js 20, Express, TypeScript, Prisma 5, Zod, Pino, Helmet | REST API (`/api/v1`), auth/CSRF, RBAC, BYOK encryption, provider budget controls, Gold Set & model registry endpoints |
+| **Background Worker (`apps/api`)** | BullMQ 5 + Redis 7 | Asynchronous Gemini benchmarks, SearXNG web searches, non-destructive entity/sentiment analysis, opportunity detection, static & Playwright website audits |
+| **Database** | PostgreSQL 16 + `pgvector` | Normalized multi-tenant schema, versioned mentions, citations, web sources, sentiment predictions, Gold Sets, model versions, audit logs |
+| **ML Service (`ml-service`)** | Python 3.11, FastAPI, Uvicorn, PyTorch (CPU), Hugging Face Transformers, Safetensors | Internal-network NLP service (`/v1/entities/extract`, `/v1/aspects/detect`, `/v1/sentiment/predict`, `/v1/evaluate`, `/v1/embeddings`, `/v1/models/activate`) |
 | **ML Training (`ml-training`)** | Python, PyTorch, Hugging Face Transformers, scikit-learn, Jupyter | Colab GPU DistilBERT fine-tuning, grouped stratified splitting, temperature scaling, evaluation & safetensors export |
 | **External & Search Providers** | Google Gemini API (`gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`), Self-Hosted SearXNG (`searxng/searxng:latest`, internal-only Docker) | Zero-cost controlled LLM benchmarks & independent web search (offline `fixture` mode supported; legacy OpenRouter & Tavily adapters/data preserved) |
 
@@ -54,13 +52,14 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for detailed architecture, data
 │   └── web/                  # React + Vite + Tailwind SPA + Nginx reverse proxy config
 ├── packages/
 │   └── shared/               # Shared Zod schemas, enums, and domain types
-├── ml-service/               # FastAPI ML service, model registry, import CLI, pytest suite
+├── infra/
+│   └── searxng/              # Internal-only self-hosted SearXNG JSON configuration
+├── ml-service/               # FastAPI ML service, model registry, /v1/evaluate, import CLI, pytest suite
 ├── ml-training/              # Colab DistilBERT fine-tuning scripts, notebook, configs & tests
 ├── scripts/
-│   └── smoke.sh              # End-to-end offline fixture smoke test
-├── docs/
-│   └── ARCHITECTURE.md       # System architecture & security notes
-├── docker-compose.yml        # Full stack (postgres, redis, ml-service, api, worker, web, backup)
+│   ├── smoke.sh              # End-to-end offline fixture smoke test
+│   └── probe-gemini.ts       # Controlled live Gemini capability & grounding probe
+├── docker-compose.yml        # Full stack (postgres, redis, searxng, ml-service, api, worker, web, backup)
 ├── docker-compose.override.yml
 ├── docker-compose.test.yml
 ├── .env.example              # Safe template with fixture-mode defaults
@@ -124,7 +123,7 @@ Expected readiness response:
 2. Register your first account on `/register` (use an email listed in `PLATFORM_ADMIN_EMAILS` if you plan to manage/activate ML models) and create your organization workspace.
 3. Navigate to **Brand** to configure your primary brand (name, official domain/URL, description, and aliases) and competitors.
 4. Navigate to **Prompts** to create benchmark prompts across topics.
-5. Navigate to **Runs** to execute benchmark and/or Tavily search runs, then inspect **Dashboard**, **Trends**, **Sources**, **Opportunities**, **Content**, and **Audits**.
+5. Navigate to **Runs** to execute Gemini benchmark and/or SearXNG independent web-search runs, then inspect **Dashboard**, **Trends**, **Sources**, **Opportunities**, **Content**, and **Audits**.
 
 ---
 
@@ -227,8 +226,8 @@ docker compose up -d --build --no-deps ml-service
 
 ## Current Limitations & Known Issues
 
-- **Free-tier provider quotas:** OpenRouter `:free` models share upstream provider capacity and can return HTTP `429` rate limits; Tavily free accounts are capped at 1,000 credits/month (GEOlytics caches queries for 24h and enforces configurable daily/monthly limits).
-- **Measurement scope:** OpenRouter outputs represent controlled benchmark runs, not consumer AI product rankings; Tavily results represent Tavily's web index, not Google SERP rankings.
-- **Website GEO audit scope:** Performs static HTML analysis on the registered primary brand domain (up to 25 pages, honoring `robots.txt`). Client-side JS rendering and competitor site crawling are not implemented.
-- **Custom sentiment model evaluation scope:** `geolytics-aspect-sentiment v1.0.0` was trained and initially evaluated on 1,268 LLM-assisted sentiment annotations rather than independently audited labels. Single-sentence opposing-polarity brand comparisons remain challenging (especially for the minority `Mixed` class, initial F1 `0.4211`).
+- **Free-tier provider quotas & upstream search limits:** Google AI Studio free-tier quotas vary by account/model and can return HTTP `429` under heavy concurrency; self-hosted SearXNG queries upstream public search engines (GEOlytics enforces concurrency 1, ~1.5 s polite pacing, 24 h Redis caching, and `unresponsive_engines` monitoring, and never bypasses upstream rate limits or CAPTCHAs).
+- **Measurement scope:** Direct Gemini API outputs represent controlled API benchmark runs, not consumer ChatGPT, Perplexity, or Gemini web-app rankings; SearXNG results represent aggregated public web-search results, not personalized consumer SERP rankings.
+- **Google Search grounding availability:** Native Google Search grounding is not enabled by default on free-tier Gemini keys without billing; independent web-search evidence is collected separately via self-hosted SearXNG.
+- **Custom sentiment model evaluation scope:** `geolytics-aspect-sentiment v1.0.0` was trained and initially evaluated on 1,268 LLM-assisted sentiment annotations rather than independently human-audited Gold Set labels. Single-sentence opposing-polarity brand comparisons remain challenging (especially for the minority `Mixed` class, initial F1 `0.4211`). Future model promotions require evaluation against a frozen human-reviewed Gold Set.
 - **Non-blocking warning:** `ml-service` logs a Pydantic v2 `UserWarning` for the `model_version` field on `SentimentRequest` due to Pydantic's `model_` protected namespace; inference is unaffected.

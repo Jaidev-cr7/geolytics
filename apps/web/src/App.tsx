@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
+import { AtmosphericBackground } from './components/ui/Glass';
 import { AuthProvider, useAuth } from './lib/auth-context';
 import { AccountPage } from './pages/AccountPage';
 import { AuditsPage } from './pages/AuditsPage';
-import { LoginPage, RegisterPage } from './pages/AuthPages';
+import { LoginPage, RegisterPage, ForgotPasswordPage, ResetPasswordPage } from './pages/AuthPages';
 import { BrandsPage } from './pages/BrandsPage';
 import { CompetitorsPage } from './pages/CompetitorsPage';
 import { ContentStudioPage } from './pages/ContentStudioPage';
@@ -23,16 +24,28 @@ const queryClient = new QueryClient({
   },
 });
 
+function SessionLoader({ label }: { label: string }) {
+  return (
+    <div className="relative flex min-h-screen items-center justify-center bg-[#09080E] text-[#F5F1F7]">
+      <AtmosphericBackground />
+      <div className="glass-elevated relative z-10 flex items-center gap-3 rounded-2xl px-6 py-4">
+        <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#DFFF4F]" />
+        <span className="text-xs font-medium tracking-wide text-[#B0A7B8]">{label}</span>
+      </div>
+    </div>
+  );
+}
+
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { session, loading } = useAuth();
-  if (loading) return <div className="min-h-screen bg-[#09090C] p-8 text-xs text-[#717182]">Loading session…</div>;
+  if (loading) return <SessionLoader label="Restoring secure workspace session…" />;
   if (!session) return <Navigate to="/login" replace />;
   return <>{children}</>;
 }
 
 function HomeRedirect() {
   const { session, loading } = useAuth();
-  if (loading) return <div className="min-h-screen bg-[#09090C] p-8 text-xs text-[#717182]">Loading…</div>;
+  if (loading) return <SessionLoader label="Loading GEOlytics…" />;
   const orgId = session?.activeOrgId ?? session?.organizations[0]?.id;
   return <Navigate to={orgId ? `/app/${orgId}/dashboard` : '/login'} replace />;
 }
@@ -46,6 +59,8 @@ export function App() {
             <Route path="/" element={<HomeRedirect />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/methodology" element={<MethodologyPage />} />
 
             <Route

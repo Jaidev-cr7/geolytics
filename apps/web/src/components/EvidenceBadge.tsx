@@ -6,13 +6,13 @@ import {
 } from '@geolytics/shared';
 
 const BADGE_STYLES: Record<EvidenceType, string> = {
-  LLM_BENCHMARK: 'bg-[#8B5CF6]/12 text-[#C4B5FD] border-[#8B5CF6]/30',
-  SEARCH_GROUNDING: 'bg-teal-500/10 text-teal-300 border-teal-500/25',
-  PROVIDER_CITATION: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25',
-  MODEL_STATED_URL: 'bg-amber-500/10 text-amber-300 border-amber-500/25',
-  WEB_SEARCH: 'bg-sky-500/10 text-sky-300 border-sky-500/25',
-  DERIVED_ESTIMATE: 'bg-zinc-800 text-zinc-300 border-zinc-700',
-  EXTERNAL_AI_SEARCH: 'bg-zinc-900 text-zinc-400 border-zinc-800',
+  LLM_BENCHMARK: 'bg-[#783A91]/24 text-[#E6C6FF] border-[#A3339B]/40',
+  SEARCH_GROUNDING: 'bg-teal-400/12 text-teal-200 border-teal-400/30',
+  PROVIDER_CITATION: 'bg-[#C8F560]/12 text-[#D9FA84] border-[#C8F560]/30',
+  MODEL_STATED_URL: 'bg-amber-400/12 text-amber-200 border-amber-400/30',
+  WEB_SEARCH: 'bg-[#5CE1E6]/12 text-[#8EF0F5] border-[#5CE1E6]/30',
+  DERIVED_ESTIMATE: 'bg-[#31203A]/70 text-[#D7CBE3] border-[#E6D2F5]/20',
+  EXTERNAL_AI_SEARCH: 'bg-[#1B1422]/80 text-[#B0A7B8] border-[#E6D2F5]/14',
 };
 
 export function EvidenceBadge({
@@ -26,10 +26,10 @@ export function EvidenceBadge({
   return (
     <span
       title={`${meta.description} ${meta.disclaimer}`}
-      className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border px-2 py-0.5 text-[11px] font-medium tracking-tight ${BADGE_STYLES[type]}`}
+      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-medium tracking-tight backdrop-blur-md ${BADGE_STYLES[type]}`}
     >
       <span>{meta.shortLabel}</span>
-      {model ? <span className="font-mono text-[10px] opacity-80">· {model}</span> : null}
+      {model ? <span className="font-mono text-[10px] opacity-85">· {model}</span> : null}
     </span>
   );
 }
@@ -46,10 +46,10 @@ export function SampleSize({
   const low = n < min;
   return (
     <span
-      className={`inline-flex items-center rounded border px-2 py-0.5 font-mono text-[11px] tabular-nums ${
+      className={`inline-flex items-center border px-2.5 py-0.5 font-mono text-[11px] tabular-nums backdrop-blur-sm ${
         low
-          ? 'border-amber-500/25 bg-amber-500/10 text-amber-300'
-          : 'border-[#27272E] bg-[#18181C] text-[#A1A1AA]'
+          ? 'rounded-lg border-amber-400/30 bg-amber-400/10 text-amber-200'
+          : 'rounded-full border-[#E6D2F5]/15 bg-[#1B1422]/75 text-[#B0A7B8]'
       }`}
     >
       n={n} {unit}
@@ -109,16 +109,16 @@ export function ChangeStatusBadge({
     const isPositive = (delta ?? 0) > 0;
     const isNegative = (delta ?? 0) < 0;
     const style = isPositive
-      ? 'border-emerald-500/30 bg-emerald-500/12 text-emerald-300'
+      ? 'border-[#DFFF4F]/35 bg-[#DFFF4F]/14 text-[#DFFF4F]'
       : isNegative
-        ? 'border-[#F43F5E]/30 bg-[#F43F5E]/12 text-[#FB7185]'
-        : 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300';
+        ? 'border-[#FF6B81]/35 bg-[#FF6B81]/14 text-[#FF8FA0]'
+        : 'border-[#C8F560]/30 bg-[#C8F560]/12 text-[#D9FA84]';
 
     return (
       <span
         title={titleParts.join(' · ')}
         data-change-status="SUPPORTED"
-        className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums ${style}`}
+        className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-medium tabular-nums ${style}`}
       >
         {isPositive ? <span aria-label="Supported increase">↑</span> : null}
         {isNegative ? <span aria-label="Supported decrease">↓</span> : null}
@@ -133,7 +133,7 @@ export function ChangeStatusBadge({
       <span
         title={titleParts.join(' · ')}
         data-change-status="INCONCLUSIVE"
-        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-[#343446] bg-[#18181F] px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-[#A1A1B0]"
+        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[#E6D2F5]/16 bg-[#24142C]/70 px-2.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-[#B0A7B8]"
       >
         <span>~</span>
         <span>Inconclusive</span>
@@ -148,7 +148,7 @@ export function ChangeStatusBadge({
     <span
       title={titleParts.join(' · ')}
       data-change-status="INSUFFICIENT_EVIDENCE"
-      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300"
+      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-amber-400/30 bg-amber-400/12 px-2.5 py-0.5 text-[11px] font-medium text-amber-200"
     >
       <span>Insufficient evidence</span>
     </span>
@@ -176,7 +176,7 @@ export function ModelRoutingBadge({
     return (
       <span
         title={`Provider routed to a different model than requested. ${detail}`}
-        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-[#F43F5E]/35 bg-[#F43F5E]/12 px-2 py-0.5 text-[10px] font-semibold text-[#FB7185]"
+        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[#FF6B81]/35 bg-[#FF6B81]/14 px-2.5 py-0.5 text-[10px] font-semibold text-[#FF8FA0]"
       >
         <span>Routing mismatch</span>
         {requestedModel && servedModel ? (
@@ -192,7 +192,7 @@ export function ModelRoutingBadge({
     return (
       <span
         title={`Served a version/tag variant of the requested model. ${detail}`}
-        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-sky-500/25 bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-300"
+        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[#5CE1E6]/30 bg-[#5CE1E6]/12 px-2.5 py-0.5 text-[10px] font-medium text-[#8EF0F5]"
       >
         <span>Model variant</span>
       </span>
@@ -203,7 +203,7 @@ export function ModelRoutingBadge({
     return (
       <span
         title={`Exact match between requested and served model. ${detail}`}
-        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300"
+        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[#C8F560]/30 bg-[#C8F560]/12 px-2.5 py-0.5 text-[10px] font-medium text-[#D9FA84]"
       >
         <span>Exact match</span>
       </span>
@@ -213,7 +213,7 @@ export function ModelRoutingBadge({
   return (
     <span
       title={detail}
-      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-[#343446] bg-[#18181F] px-2 py-0.5 text-[10px] font-medium text-[#717182]"
+      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[#E6D2F5]/16 bg-[#24142C]/65 px-2.5 py-0.5 text-[10px] font-medium text-[#81778B]"
     >
       <span>Routing unknown</span>
     </span>
@@ -259,26 +259,26 @@ export function EvidenceStrip({
 
   return (
     <div
-      className={`flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#262633] bg-[#121216] px-4 py-2.5 text-[11px] text-[#A1A1B0] ${className}`}
+      className={`glass-subtle flex flex-wrap items-center justify-between gap-2.5 rounded-2xl px-4 py-2.5 text-[11px] text-[#B0A7B8] ${className}`}
     >
       <div className="flex flex-wrap items-center gap-2">
         <SampleSize n={promptCount} min={minPrompts} unit="prompts" />
-        <span className="rounded border border-[#262633] bg-[#18181F] px-2 py-0.5 font-mono tabular-nums text-[#D4D4DE]">
+        <span className="rounded-full border border-[#E6D2F5]/14 bg-[#24142C]/70 px-2.5 py-0.5 font-mono tabular-nums text-[#F5F1F7]">
           {successfulReps} ok
-          {failedReps > 0 ? <span className="text-[#FB7185]"> · {failedReps} failed</span> : null}
-          {skippedBudget > 0 ? <span className="text-amber-300"> · {skippedBudget} budget-skipped</span> : null}
+          {failedReps > 0 ? <span className="text-[#FF8FA0]"> · {failedReps} failed</span> : null}
+          {skippedBudget > 0 ? <span className="text-amber-200"> · {skippedBudget} budget-skipped</span> : null}
           {skippedUnavailable > 0 ? (
-            <span className="text-amber-300"> · {skippedUnavailable} unavailable</span>
+            <span className="text-amber-200"> · {skippedUnavailable} unavailable</span>
           ) : null}
         </span>
         {providers.length > 0 && (
-          <span className="rounded border border-[#262633] bg-[#18181F] px-2 py-0.5 font-mono text-[#A1A1B0]">
+          <span className="rounded-full border border-[#E6D2F5]/14 bg-[#24142C]/65 px-2.5 py-0.5 font-mono text-[#B0A7B8]">
             Providers: {providers.join(', ')}
           </span>
         )}
         {servedModels.length > 0 && (
           <span
-            className="max-w-xs truncate rounded border border-[#262633] bg-[#18181F] px-2 py-0.5 font-mono text-[#C4B5FD]"
+            className="max-w-xs truncate rounded-full border border-[#A3339B]/35 bg-[#51245F]/35 px-2.5 py-0.5 font-mono text-[#E6C6FF]"
             title={`Served models: ${servedModels.join(', ')}`}
           >
             Models ({servedModels.length}): {servedModels.slice(0, 2).join(', ')}
@@ -286,12 +286,12 @@ export function EvidenceStrip({
           </span>
         )}
         {routingMismatches > 0 && (
-          <span className="rounded border border-[#F43F5E]/35 bg-[#F43F5E]/12 px-2 py-0.5 font-mono font-semibold text-[#FB7185]">
+          <span className="rounded-full border border-[#FF6B81]/35 bg-[#FF6B81]/14 px-2.5 py-0.5 font-mono font-semibold text-[#FF8FA0]">
             {routingMismatches} routing mismatch{routingMismatches === 1 ? '' : 'es'}
           </span>
         )}
       </div>
-      <div className="text-[11px] text-[#717182]">
+      <div className="text-[11px] text-[#81778B]">
         Measured via provider API; not consumer AI apps
       </div>
     </div>

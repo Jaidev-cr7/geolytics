@@ -5,6 +5,7 @@ import {
   BarChart3,
   BookOpen,
   Building2,
+  Cpu,
   FileText,
   Globe,
   Lightbulb,
@@ -14,11 +15,13 @@ import {
   Play,
   Radar,
   Scale,
+  SlidersHorizontal,
   TrendingUp,
   UserCircle2,
   X,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth-context';
+import { AtmosphericBackground } from './ui/Glass';
 
 export function Layout() {
   const { orgId } = useParams<{ orgId: string }>();
@@ -28,6 +31,8 @@ export function Layout() {
 
   const currentOrg = session?.organizations.find((o) => o.id === orgId) ?? session?.organizations[0];
   const base = `/app/${currentOrg?.id ?? ''}`;
+  const isPlatformAdmin = Boolean(session?.user.isPlatformAdmin);
+  const isOrgAdmin = currentOrg?.role === 'ADMIN' || isPlatformAdmin;
 
   useEffect(() => {
     if (!mobileNavOpen) return;
@@ -38,42 +43,49 @@ export function Layout() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [mobileNavOpen]);
 
-  // Clear, user-focused navigation — SYSTEM group intentionally omitted from user sidebar
   const navGroups = [
     {
       heading: 'Workspace',
       items: [
         { to: `${base}/dashboard`, label: 'Overview', icon: BarChart3 },
-        { to: `${base}/brand`, label: 'Brand', icon: Building2 },
+        { to: `${base}/brand`, label: 'Brands & Profiles', icon: Building2 },
       ],
     },
     {
-      heading: 'Research',
+      heading: 'Monitoring',
       items: [
         { to: `${base}/live-check`, label: 'Live Check', icon: Radar },
         { to: `${base}/prompts`, label: 'Prompts', icon: MessageSquare },
-        { to: `${base}/runs`, label: 'Runs', icon: Play },
+        { to: `${base}/runs`, label: 'Benchmark Runs', icon: Play },
       ],
     },
     {
       heading: 'Intelligence',
       items: [
-        { to: `${base}/analytics/trends`, label: 'Trends', icon: TrendingUp },
-        { to: `${base}/analytics/sources`, label: 'Sources', icon: Globe },
-        { to: `${base}/analytics/competitors`, label: 'Competitors', icon: Scale },
+        { to: `${base}/analytics/competitors`, label: 'Competitors & Sentiment', icon: Scale },
+        { to: `${base}/analytics/trends`, label: 'Visibility Trends', icon: TrendingUp },
+        { to: `${base}/analytics/sources`, label: 'Sources & Domains', icon: Globe },
       ],
     },
     {
       heading: 'Optimization',
       items: [
         { to: `${base}/opportunities`, label: 'Opportunities', icon: Lightbulb },
-        { to: `${base}/content`, label: 'Content', icon: FileText },
+        { to: `${base}/content`, label: 'Content Studio', icon: FileText },
         { to: `${base}/audits`, label: 'Website Audits', icon: Activity },
       ],
     },
     {
-      heading: 'Account',
-      items: [{ to: `${base}/account`, label: 'Profile & Workspace', icon: UserCircle2 }],
+      heading: 'Settings',
+      items: [
+        { to: `${base}/account`, label: 'Profile & Workspace', icon: UserCircle2 },
+        ...(isOrgAdmin
+          ? [{ to: `${base}/settings/providers`, label: 'Providers & BYOK', icon: SlidersHorizontal }]
+          : []),
+        ...(isPlatformAdmin
+          ? [{ to: `${base}/settings/ml`, label: 'ML & Gold Sets', icon: Cpu }]
+          : []),
+      ],
     },
   ];
 
@@ -82,42 +94,57 @@ export function Layout() {
     navigate('/login');
   };
 
-  const sidebarContent = (
-    <div className="flex h-full flex-col bg-[#121216]">
-      <div className="flex items-center justify-between border-b border-[#262633] px-4 py-3.5">
-        <Link to={`${base}/dashboard`} className="flex items-center gap-2.5">
-          <span
-            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#7C3AED] text-[11px] font-bold tracking-tight text-white"
-            aria-hidden="true"
-          >
-            G
-          </span>
+  const initials = (session?.user.name ?? 'G')
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? '')
+    .join('');
+
+  const renderSidebar = (showClose: boolean) => (
+    <div className="glass-sidebar flex h-full flex-col">
+      {/* Brand mark */}
+      <div className="flex items-center justify-between border-b border-[rgba(230,210,245,0.11)] px-4 py-4">
+        <Link to={`${base}/dashboard`} className="group flex items-center gap-3">
+          <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#DFFF4F]/35 bg-gradient-to-br from-[#51245F] via-[#24142C] to-[#100D16] shadow-[0_6px_18px_-6px_rgba(163,51,155,0.55)]">
+            <span className="font-display text-sm font-extrabold tracking-tight text-[#F5F1F7]">G</span>
+            <span
+              className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[#DFFF4F] shadow-[0_0_8px_#DFFF4F]"
+              aria-hidden="true"
+            />
+          </div>
           <div className="min-w-0">
-            <div className="text-sm font-semibold tracking-tight text-[#F5F5F7]">GEOlytics</div>
-            <div className="text-[10px] text-[#717182]">AI Visibility Intelligence</div>
+            <div className="font-display text-[15px] font-bold tracking-[-0.02em] text-[#F5F1F7]">
+              GEOlytics
+            </div>
+            <div className="text-[10px] font-medium tracking-wide text-[#81778B]">
+              AI Visibility Intelligence
+            </div>
           </div>
         </Link>
-        <button
-          type="button"
-          onClick={() => setMobileNavOpen(false)}
-          className="rounded-md p-1.5 text-[#717182] hover:bg-[#20202A] hover:text-[#F5F5F7] lg:hidden"
-          aria-label="Close navigation"
-        >
-          <X className="h-4 w-4" />
-        </button>
+        {showClose && (
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(false)}
+            className="rounded-lg p-1.5 text-[#81778B] transition-colors hover:bg-[#31203A]/60 hover:text-[#F5F1F7] lg:hidden"
+            aria-label="Close navigation"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
       </div>
 
-      <div className="border-b border-[#262633] px-3.5 py-3">
+      {/* Workspace switcher */}
+      <div className="border-b border-[rgba(230,210,245,0.1)] px-3.5 py-3.5">
         <label
           htmlFor="workspace-select"
-          className="block text-[10px] font-medium uppercase tracking-wider text-[#717182]"
+          className="block px-0.5 text-[10px] font-semibold uppercase tracking-[0.11em] text-[#81778B]"
         >
-          Workspace
+          Active Workspace
         </label>
         <select
           id="workspace-select"
           name="workspace"
-          className="mt-1.5 w-full rounded-md border border-[#343446] bg-[#18181F] px-2.5 py-1.5 text-xs font-medium text-[#F5F5F7] transition-colors hover:border-[#4B4B63]"
+          className="glass-input mt-1.5 w-full rounded-xl px-3 py-2 text-xs font-medium text-[#F5F1F7]"
           value={currentOrg?.id ?? ''}
           onChange={(e) => {
             setMobileNavOpen(false);
@@ -132,13 +159,14 @@ export function Layout() {
         </select>
       </div>
 
+      {/* Navigation groups */}
       <nav
-        className="overscroll-contain flex-1 space-y-5 overflow-y-auto px-2.5 py-4"
+        className="overscroll-contain flex-1 space-y-5 overflow-y-auto px-3 py-4"
         aria-label="Workspace navigation"
       >
         {navGroups.map((group) => (
           <div key={group.heading}>
-            <div className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[#717182]">
+            <div className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#81778B]">
               {group.heading}
             </div>
             <div className="space-y-0.5">
@@ -148,15 +176,30 @@ export function Layout() {
                   to={to}
                   onClick={() => setMobileNavOpen(false)}
                   className={({ isActive }) =>
-                    `flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors ${
+                    `group relative flex items-center gap-2.5 rounded-xl border px-2.5 py-2 text-[13px] font-medium transition-all duration-150 ${
                       isActive
-                        ? 'border-l-2 border-[#8B5CF6] rounded-l-none bg-[#18181F] text-[#F5F5F7]'
-                        : 'text-[#A1A1B0] hover:bg-[#18181F] hover:text-[#F5F5F7]'
+                        ? 'border-[#DFFF4F]/25 bg-gradient-to-r from-[#DFFF4F]/15 via-[#51245F]/30 to-transparent text-[#F5F1F7] shadow-[inset_0_1px_0_rgba(255,248,255,0.08)]'
+                        : 'border-transparent text-[#B0A7B8] hover:bg-[#31203A]/45 hover:text-[#F5F1F7]'
                     }`
                   }
                 >
-                  <Icon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-                  <span className="min-w-0 truncate">{label}</span>
+                  {({ isActive }) => (
+                    <>
+                      {isActive && (
+                        <span
+                          className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-r-full bg-[#DFFF4F] shadow-[0_0_10px_rgba(223,255,79,0.75)]"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <Icon
+                        className={`h-4 w-4 shrink-0 transition-colors ${
+                          isActive ? 'text-[#DFFF4F]' : 'text-[#81778B] group-hover:text-[#D7CBE3]'
+                        }`}
+                        strokeWidth={1.8}
+                      />
+                      <span className="min-w-0 truncate">{label}</span>
+                    </>
+                  )}
                 </NavLink>
               ))}
             </div>
@@ -164,20 +207,27 @@ export function Layout() {
         ))}
       </nav>
 
-      <div className="border-t border-[#262633] p-3 space-y-2">
+      {/* Footer: Methodology + Account pill */}
+      <div className="space-y-2 border-t border-[rgba(230,210,245,0.11)] p-3">
         <Link
           to="/methodology"
           onClick={() => setMobileNavOpen(false)}
-          className="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium text-[#A1A1B0] transition-colors hover:bg-[#18181F] hover:text-[#F5F5F7]"
+          className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium text-[#B0A7B8] transition-colors hover:bg-[#31203A]/45 hover:text-[#F5F1F7]"
         >
-          <BookOpen className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-          <span>Methodology</span>
+          <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#A3339B]" strokeWidth={1.8} />
+          <span>Measurement Methodology</span>
         </Link>
-        <div className="flex items-center justify-between gap-2 rounded-md bg-[#18181F] px-2.5 py-2">
-          <div className="min-w-0">
-            <div className="truncate text-xs font-medium text-[#F5F5F7]">{session?.user.name}</div>
-            <div className="truncate text-[11px] text-[#717182]" title={session?.user.email}>
-              {session?.user.email}
+
+        <div className="glass-subtle flex items-center justify-between gap-2 rounded-xl px-2.5 py-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#E6D2F5]/16 bg-gradient-to-br from-[#783A91]/60 to-[#24142C] font-display text-[11px] font-bold text-[#F5F1F7]">
+              {initials || 'G'}
+            </span>
+            <div className="min-w-0">
+              <div className="truncate text-xs font-medium text-[#F5F1F7]">{session?.user.name}</div>
+              <div className="truncate text-[10px] text-[#81778B]" title={session?.user.email}>
+                {session?.user.email}
+              </div>
             </div>
           </div>
           <button
@@ -185,9 +235,9 @@ export function Layout() {
             onClick={handleLogout}
             title="Sign out"
             aria-label="Sign out"
-            className="shrink-0 rounded p-1.5 text-[#717182] transition-colors hover:bg-[#20202A] hover:text-[#F5F5F7]"
+            className="shrink-0 rounded-lg p-1.5 text-[#81778B] transition-colors hover:bg-[#31203A]/70 hover:text-[#DFFF4F]"
           >
-            <LogOut className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <LogOut className="h-3.5 w-3.5" strokeWidth={1.8} />
           </button>
         </div>
       </div>
@@ -195,55 +245,66 @@ export function Layout() {
   );
 
   return (
-    <div className="flex min-h-screen bg-[#09090C] text-[#F5F5F7]">
+    <div className="relative flex min-h-screen bg-[#09080E] text-[#F5F1F7]">
+      <AtmosphericBackground />
+
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-[#7C3AED] focus:px-3 focus:py-2 focus:text-xs focus:font-medium focus:text-white"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-xl focus:bg-[#DFFF4F] focus:px-3.5 py-2 focus:text-xs focus:font-semibold focus:text-[#09080E]"
       >
         Skip to content
       </a>
 
-      {/* Desktop sidebar */}
-      <aside className="hidden w-60 shrink-0 border-r border-[#262633] lg:block">
-        <div className="sticky top-0 h-screen">{sidebarContent}</div>
+      {/* Desktop glass sidebar */}
+      <aside className="relative z-20 hidden w-[252px] shrink-0 lg:block">
+        <div className="sticky top-0 h-screen">{renderSidebar(false)}</div>
       </aside>
 
-      {/* Mobile drawer */}
+      {/* Mobile glass drawer */}
       {mobileNavOpen && (
-        <div className="fixed inset-0 z-40 flex lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation menu">
+        <div
+          className="fixed inset-0 z-40 flex lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation menu"
+        >
           <div
-            className="fixed inset-0 bg-black/75"
+            className="fixed inset-0 bg-[#05030A]/75 backdrop-blur-sm"
             onClick={() => setMobileNavOpen(false)}
             aria-hidden="true"
           />
-          <aside className="relative z-50 w-64 border-r border-[#262633]">{sidebarContent}</aside>
+          <aside className="relative z-50 w-72 max-w-[85vw]">{renderSidebar(true)}</aside>
         </div>
       )}
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Mobile header bar */}
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[#262633] bg-[#121216] px-4 py-3 lg:hidden">
+      <div className="relative z-10 flex min-w-0 flex-1 flex-col">
+        {/* Mobile frosted top bar */}
+        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[rgba(230,210,245,0.12)] bg-[#140E1D]/85 px-4 py-3 backdrop-blur-xl lg:hidden">
           <button
             type="button"
             onClick={() => setMobileNavOpen(true)}
-            className="rounded-md p-1.5 text-[#A1A1B0] hover:bg-[#20202A] hover:text-[#F5F5F7]"
+            className="rounded-xl border border-[rgba(230,210,245,0.14)] bg-[#24142C]/60 p-2 text-[#F5F1F7] hover:bg-[#31203A]"
             aria-label="Open navigation"
           >
-            <Menu className="h-5 w-5" />
+            <Menu className="h-4 w-4" />
           </button>
-          <span className="text-sm font-semibold tracking-tight text-[#F5F5F7]">GEOlytics</span>
+          <Link to={`${base}/dashboard`} className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-[#DFFF4F]" aria-hidden="true" />
+            <span className="font-display text-sm font-bold tracking-tight text-[#F5F1F7]">GEOlytics</span>
+          </Link>
           <Link
             to={`${base}/live-check`}
-            className="rounded-md bg-[#7C3AED] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#6D28D9]"
+            className="btn-lime inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs"
           >
-            Live Check
+            <Radar className="h-3.5 w-3.5" />
+            <span>Live Check</span>
           </Link>
         </header>
 
         <main
           id="main-content"
           tabIndex={-1}
-          className="mx-auto w-full max-w-[1360px] flex-1 px-4 py-6 outline-none sm:px-6 lg:px-8"
+          className="mx-auto w-full max-w-[1380px] flex-1 px-4 py-6 outline-none sm:px-6 lg:px-9 lg:py-8"
         >
           <Outlet />
         </main>

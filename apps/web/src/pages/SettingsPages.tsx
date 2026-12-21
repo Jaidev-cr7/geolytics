@@ -342,7 +342,7 @@ export function ProvidersSettingsPage() {
             gemini-3.5-flash-lite · gemini-3.1-flash-lite
           </p>
           <p className="mt-1 text-[11px] text-[#717182]">
-            Direct Google GenAI SDK with minimal thinking and 1,200-token output budget. Requested vs served model IDs are strictly recorded without silent model switching.
+            Direct Google GenAI SDK with medium thinking and 1,200-token output budget. Requested vs served model IDs are strictly recorded without silent model switching.
           </p>
         </div>
 
@@ -609,7 +609,7 @@ export function ProvidersSettingsPage() {
                 </div>
                 <div className="mt-1 text-[11px] text-[#A1A1B0]">
                   Platform key: {platformStatus.providers?.gemini?.platformKeyConfigured ? 'Configured' : 'Not set'} · Thinking:{' '}
-                  {platformStatus.providers?.gemini?.thinkingLevel ?? 'minimal'} · Grounding:{' '}
+                  {platformStatus.providers?.gemini?.thinkingLevel ?? 'medium'} · Grounding:{' '}
                   {platformStatus.providers?.gemini?.groundingEnabled ? 'Enabled' : 'Off'}
                 </div>
                 {platformStatus.budgets?.gemini && (

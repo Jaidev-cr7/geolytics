@@ -80,7 +80,7 @@ const envSchema = z.object({
         .filter(Boolean),
     ),
   GEMINI_GENERATION_MODEL: z.string().default('gemini-3.5-flash-lite'),
-  GEMINI_THINKING_LEVEL: z.enum(['minimal', 'low', 'medium', 'high', 'default']).default('minimal'),
+  GEMINI_THINKING_LEVEL: z.enum(['minimal', 'low', 'medium', 'high', 'default']).default('medium'),
   DEFAULT_BENCHMARK_MAX_TOKENS: z.coerce.number().int().min(100).max(4000).default(1200),
   GEMINI_DAILY_REQUEST_LIMIT: z.coerce.number().int().min(1).default(200),
   GEMINI_BENCHMARK_RESERVE: z.coerce.number().int().min(1).default(160),

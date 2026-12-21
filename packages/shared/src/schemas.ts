@@ -103,7 +103,7 @@ export const createRunSchema = z
     searchRepetitions: z.number().int().min(1).max(3).default(1),
     temperature: z.number().min(0).max(1.5).default(0.7),
     maxTokens: z.number().int().min(100).max(4000).default(1200),
-    thinkingLevel: z.enum(THINKING_LEVELS).default('minimal'),
+    thinkingLevel: z.enum(THINKING_LEVELS).default('medium'),
     seed: z.number().int().optional(),
     useGrounding: z.boolean().default(false),
   })

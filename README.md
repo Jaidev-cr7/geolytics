@@ -12,7 +12,7 @@ It helps teams measure how their brand and competitors appear in **controlled LL
 
 1. **Multi-Tenant Authentication & RBAC:** Session-cookie + CSRF-protected authentication, organization workspaces, member roles (`ADMIN`, `ANALYST`, `VIEWER`), platform-admin model promotion controls, and audit logging.
 2. **Brand & Competitor Configuration:** Register a primary brand and competitors with official URLs, product descriptions, and alias rules (exact, case-sensitive, ambiguous + context keywords).
-3. **Benchmark Prompt Library & Execution:** Create and organize prompts by topic and intent, run controlled repeated batches (default 3–5 reps, minimal thinking, 1,200-token limit) via direct Google Gemini API (`gemini-3.5-flash-lite` primary, `gemini-3.1-flash-lite` secondary, strict requested-vs-served model routing without silent mid-run model switching) and/or independent self-hosted **SearXNG** web searches (concurrency 1, 1.5s polite pacing, 24h Redis caching, unresponsive-engine monitoring).
+3. **Benchmark Prompt Library & Execution:** Create and organize prompts by topic and intent, run controlled repeated batches (default 3–5 reps, medium thinking, 1,200-token limit) via direct Google Gemini API (`gemini-3.5-flash-lite` primary, `gemini-3.1-flash-lite` secondary, strict requested-vs-served model routing without silent mid-run model switching) and/or independent self-hosted **SearXNG** web searches (concurrency 1, 1.5s polite pacing, 24h Redis caching, unresponsive-engine monitoring).
 4. **Entity Extraction & Aspect-Based Sentiment Analysis:**
    - Longest-match exact/alias/fuzzy entity extraction with disambiguation.
    - Multi-aspect detection (`PRICING`, `SUPPORT`, `EASE_OF_USE`, `FEATURES`, `PERFORMANCE`, `SECURITY_PRIVACY`, `INTEGRATIONS`, `RELIABILITY`, `GENERAL`).
@@ -91,7 +91,7 @@ cp .env.example .env
   - `GEMINI_API_KEY=<your-google-ai-studio-key>`
   - `GEMINI_MODEL=gemini-3.5-flash-lite`
   - `GEMINI_BENCHMARK_MODELS=gemini-3.5-flash-lite,gemini-3.1-flash-lite`
-  - `GEMINI_THINKING_LEVEL=minimal`
+  - `GEMINI_THINKING_LEVEL=medium`
   - `DEFAULT_BENCHMARK_MAX_TOKENS=1200`
   - Strong random values for `SESSION_SECRET`, `MASTER_ENCRYPTION_KEY` (64 hex chars: `openssl rand -hex 32`), `ML_SERVICE_TOKEN`, `POSTGRES_PASSWORD`, and `REDIS_PASSWORD` (enforced on startup when `NODE_ENV=production`).
   - `PLATFORM_ADMIN_EMAILS=<your-admin-email>` (required to manage platform quotas and evaluate/activate ML models).

@@ -57,7 +57,7 @@ describe('Production Secret Guardrails (Audit Finding #14)', () => {
     expect(parsed.DEFAULT_LLM_PROVIDER).toBe('gemini');
     expect(parsed.DEFAULT_SEARCH_PROVIDER).toBe('searxng');
     expect(parsed.GEMINI_MODEL).toBe('gemini-3.5-flash-lite');
-    expect(parsed.GEMINI_THINKING_LEVEL).toBe('minimal');
+    expect(parsed.GEMINI_THINKING_LEVEL).toBe('medium');
     expect(parsed.DEFAULT_BENCHMARK_MAX_TOKENS).toBe(1200);
 
     expect(() =>

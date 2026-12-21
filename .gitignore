@@ -62,6 +62,18 @@ ml-training/dataset/*.xlsx
 geolytics_ml_training*.zip
 geolytics_sentiment_model_*.zip
 *.zip
+*.tar.gz
+*.tgz
+*.7z
+*.rar
+.ipynb_checkpoints/
+**/.ipynb_checkpoints/
+outputs/
+checkpoints/
+playwright-report/
+test-results/
+.env.local
+.env.*.local
 
 # Internal planning docs
 PLAN.md

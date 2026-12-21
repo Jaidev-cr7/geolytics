@@ -442,19 +442,19 @@ describe('Failed-Call Budget Accounting & BYOK AES-256-GCM Encryption', () => {
   });
 });
 
-describe('Gemini Minimal Thinking & Strict Model Pinning', () => {
-  it('passes thinkingConfig.thinkingLevel=minimal by default and never silently switches models', async () => {
+describe('Gemini Medium Thinking Default & Strict Model Pinning', () => {
+  it('passes thinkingConfig.thinkingLevel=medium by default and never silently switches models', async () => {
     const calls: Array<Record<string, unknown>> = [];
     const mockFactory: GeminiClientFactory = () => ({
       models: {
         generateContent: async (params) => {
           calls.push(params);
           return {
-            responseId: 'resp-min-1',
+            responseId: 'resp-med-1',
             modelVersion: 'gemini-3.5-flash-lite',
             text: 'Razorpay and Cashfree both support UPI and recurring payments in India.',
             candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'Razorpay and Cashfree both support UPI and recurring payments in India.' }] } }],
-            usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 18, thoughtsTokenCount: 0, totalTokenCount: 38 },
+            usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 18, thoughtsTokenCount: 120, totalTokenCount: 158 },
           } as never;
         },
       },
@@ -466,18 +466,17 @@ describe('Gemini Minimal Thinking & Strict Model Pinning', () => {
       messages: [{ role: 'user', content: 'Compare Razorpay and Cashfree' }],
       temperature: 0.4,
       maxTokens: 1200,
-      thinkingLevel: 'minimal',
       apiKey: 'fake-key',
     });
 
     expect(calls).toHaveLength(1);
     expect(calls[0]?.model).toBe('gemini-3.5-flash-lite');
-    expect((calls[0]?.config as Record<string, unknown>)?.thinkingConfig).toEqual({ thinkingLevel: 'minimal' });
+    expect((calls[0]?.config as Record<string, unknown>)?.thinkingConfig).toEqual({ thinkingLevel: 'medium' });
     expect((calls[0]?.config as Record<string, unknown>)?.maxOutputTokens).toBe(1200);
     expect(res.requestedModel).toBe('gemini-3.5-flash-lite');
     expect(res.servedModel).toBe('gemini-3.5-flash-lite');
     expect(res.modelRouting).toBe('MATCH');
-    expect(res.effectiveParams?.thinkingLevel).toBe('minimal');
+    expect(res.effectiveParams?.thinkingLevel).toBe('medium');
   });
 
   it('retries the EXACT SAME model without thinkingConfig if a model rejects thinkingLevel (never switches models)', async () => {

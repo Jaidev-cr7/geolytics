@@ -30,6 +30,15 @@ export const loginSchema = z.object({
   password: z.string().min(1).max(128),
 });
 
+export const forgotPasswordSchema = z.object({
+  email: z.string().trim().toLowerCase().email().max(255),
+});
+
+export const resetPasswordSchema = z.object({
+  token: z.string().trim().min(16, 'Invalid reset token').max(256),
+  password: z.string().min(10, 'Password must be at least 10 characters').max(128),
+});
+
 export const createOrgSchema = z.object({
   name: trimmedString(2, 100),
 });

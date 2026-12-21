@@ -1,7 +1,14 @@
 import { Router } from 'express';
-import { loginSchema, registerSchema } from '@geolytics/shared';
+import {
+  forgotPasswordSchema,
+  loginSchema,
+  registerSchema,
+  resetPasswordSchema,
+} from '@geolytics/shared';
 import { getEnv } from '../../config/env.js';
 import { prisma } from '../../lib/db.js';
+import { logger } from '../../lib/logger.js';
+import { getRedis } from '../../lib/redis.js';
 import {
   generateOpaqueToken,
   hashPassword,
@@ -286,3 +293,121 @@ authRouter.get('/me', requireAuth, async (req, res, next) => {
 authRouter.get('/csrf', requireAuth, (req, res) => {
   res.json({ csrfToken: req.auth!.csrfSecret });
 });
+
+const PASSWORD_RESET_TTL_SECONDS = 15 * 60;
+const PASSWORD_RESET_KEY_PREFIX = 'geo:auth:pwreset:';
+
+authRouter.post(
+  '/forgot-password',
+  authRateLimiter,
+  validateBody(forgotPasswordSchema),
+  async (req, res, next) => {
+    try {
+      const { email } = req.body as { email: string };
+      const genericResponse = {
+        message:
+          'If an account exists for that email, a single-use password reset link (valid for 15 minutes) has been issued.',
+      };
+
+      const user = await prisma.user.findUnique({ where: { email } });
+      if (!user) {
+        return res.json(genericResponse);
+      }
+
+      const rawToken = generateOpaqueToken(32);
+      const tokenHash = sha256Hex(rawToken);
+      const redis = getRedis();
+      await redis.set(
+        `${PASSWORD_RESET_KEY_PREFIX}${tokenHash}`,
+        JSON.stringify({ userId: user.id, email: user.email }),
+        'EX',
+        PASSWORD_RESET_TTL_SECONDS,
+      );
+
+      const env = getEnv();
+      const origin = env.CORS_ORIGIN.split(',')[0]?.trim() || 'http://localhost:8080';
+      const resetUrl = `${origin.replace(/\/$/, '')}/reset-password?token=${encodeURIComponent(rawToken)}`;
+
+      // Log reset delivery details server-side for self-hosted / non-SMTP environments
+      // (never returned in HTTP response to prevent account takeover or email enumeration)
+      logger.info(
+        {
+          event: 'auth.password_reset_issued',
+          userId: user.id,
+          email: user.email,
+          expiresInSeconds: PASSWORD_RESET_TTL_SECONDS,
+          ...(env.NODE_ENV !== 'production' ? { resetUrl } : {}),
+        },
+        env.NODE_ENV !== 'production'
+          ? `Password reset link issued for ${user.email}: ${resetUrl}`
+          : `Password reset token stored in Redis for ${user.email} (configure SMTP delivery in production)`,
+      );
+
+      await recordAuditEvent({
+        actorUserId: user.id,
+        action: 'auth.password_reset_requested',
+        targetType: 'user',
+        targetId: user.id,
+        req,
+      });
+
+      res.json(genericResponse);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+authRouter.post(
+  '/reset-password',
+  authRateLimiter,
+  validateBody(resetPasswordSchema),
+  async (req, res, next) => {
+    try {
+      const { token, password } = req.body as { token: string; password: string };
+
+      if (COMMON_PASSWORDS.has(password.toLowerCase())) {
+        return next(Errors.badRequest('Password is too common; please choose a stronger password'));
+      }
+
+      const tokenHash = sha256Hex(token);
+      const redisKey = `${PASSWORD_RESET_KEY_PREFIX}${tokenHash}`;
+      const redis = getRedis();
+      const storedRaw = await redis.getdel(redisKey);
+
+      if (!storedRaw) {
+        return next(Errors.badRequest('Password reset link is invalid or has expired'));
+      }
+
+      const payload = JSON.parse(storedRaw) as { userId: string; email: string };
+      const passwordHash = await hashPassword(password);
+
+      await prisma.$transaction([
+        prisma.user.update({
+          where: { id: payload.userId },
+          data: {
+            passwordHash,
+            failedLoginCount: 0,
+            lockedUntil: null,
+          },
+        }),
+        prisma.session.updateMany({
+          where: { userId: payload.userId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        }),
+      ]);
+
+      await recordAuditEvent({
+        actorUserId: payload.userId,
+        action: 'auth.password_reset_completed',
+        targetType: 'user',
+        targetId: payload.userId,
+        req,
+      });
+
+      res.json({ message: 'Password updated successfully. You can now sign in with your new password.' });
+    } catch (err) {
+      next(err);
+    }
+  },
+);

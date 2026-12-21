@@ -199,33 +199,40 @@ export class FixtureLlmProvider implements LlmProvider {
 }
 
 /**
- * Deterministic offline Tavily search provider for `PROVIDER_MODE=fixture`.
+ * Deterministic offline search provider for `PROVIDER_MODE=fixture` (SearXNG default or Tavily).
  */
 export class FixtureSearchProvider implements SearchProvider {
-  readonly name = 'fixture-tavily';
-  readonly capabilities: ProviderCapabilities = {
-    provider: 'tavily',
-    surface: 'SEARCH_RESULTS',
-    supportsGrounding: false,
-    supportsCitations: false,
-    supportsSeed: false,
-    supportsLocale: true,
-    maxRps: 100,
-    pricingModel: 'fixture',
-  };
+  readonly name: string;
+  readonly capabilities: ProviderCapabilities;
+  private readonly providerKey: 'searxng' | 'tavily';
+
+  constructor(providerKey: 'searxng' | 'tavily' = 'searxng') {
+    this.providerKey = providerKey;
+    this.name = `fixture-${providerKey}`;
+    this.capabilities = {
+      provider: providerKey,
+      surface: 'SEARCH_RESULTS',
+      supportsGrounding: false,
+      supportsCitations: providerKey === 'searxng',
+      supportsSeed: false,
+      supportsLocale: true,
+      maxRps: 100,
+      pricingModel: 'fixture',
+    };
+  }
 
   async search(req: SearchRequest): Promise<SearchResult> {
-    if (req.query.includes('__FAIL_TAVILY__')) {
+    if (req.query.includes('__FAIL_TAVILY__') || req.query.includes('__FAIL_SEARCH__')) {
       throw new ProviderError({
         kind: 'UPSTREAM_ERROR',
-        message: 'Simulated Tavily failure',
+        message: `Simulated ${this.providerKey} failure`,
         retryable: false,
         httpStatus: 500,
       });
     }
 
     return {
-      provider: 'tavily',
+      provider: this.providerKey,
       results: [
         {
           url: 'https://www.g2.com/categories/project-management',
@@ -252,7 +259,20 @@ export class FixtureSearchProvider implements SearchProvider {
           publishedDate: '2026-11-01',
         },
       ],
-      raw: { fixture: true, query: req.query, bypassCache: Boolean(req.bypassCache) },
+      raw: {
+        fixture: true,
+        provider: this.providerKey,
+        query: req.query,
+        bypassCache: Boolean(req.bypassCache),
+        unresponsiveEngines: [],
+        diagnostics: {
+          rawResultCount: 3,
+          validUrlCount: 3,
+          duplicateUrlsDropped: 0,
+          uniqueDomainCount: 3,
+          unresponsiveEngineCount: 0,
+        },
+      },
       latencyMs: 28,
       creditsUsed: 1,
       cacheHit: false,

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
-import { createRunSchema, type ByokProvider, type CreateRunInput } from '@geolytics/shared';
+import { createRunSchema, type CreateRunInput } from '@geolytics/shared';
+import { getEnv } from '../../config/env.js';
 import { sha256Hex } from '../../lib/crypto.js';
 import { prisma } from '../../lib/db.js';
 import { Errors } from '../../lib/errors.js';
@@ -41,8 +42,11 @@ function buildFinalPromptText(prompt: {
 }
 
 function resolveSearchConfig(body: CreateRunInput) {
+  const defaultSearchProvider = getEnv().DEFAULT_SEARCH_PROVIDER;
   const searchProviders = body.includeSearch
-    ? Array.from(new Set(body.searchProviders?.length ? body.searchProviders : ['tavily'])).sort()
+    ? Array.from(
+        new Set(body.searchProviders?.length ? body.searchProviders : [defaultSearchProvider]),
+      ).sort()
     : [];
   const webSearchAdapters = searchProviders.filter((p) => p !== 'google_search_grounding');
   const useGrounding =
@@ -91,10 +95,11 @@ runsRouter.post(
         resolveProviderCredential(orgId, 'TAVILY'),
       ]);
 
-      const credSourceByProv: Record<ByokProvider, 'byok' | 'platform' | 'none'> = {
+      const credSourceByProv: Record<'GEMINI' | 'OPENROUTER' | 'TAVILY' | 'SEARXNG', 'byok' | 'platform' | 'none'> = {
         GEMINI: gemCred.source,
         OPENROUTER: orCred.source,
         TAVILY: tvCred.source,
+        SEARXNG: 'platform',
       };
 
       const providerFits = await Promise.all(
@@ -111,16 +116,20 @@ runsRouter.post(
       );
 
       const fitsLlm = providerFits.every(Boolean);
-      const fitsSearch =
-        searchRequests > 0
-          ? await budgetManager.canSpendProvider({
-              orgId,
-              provider: 'TAVILY',
-              operation: 'search',
-              units: searchRequests,
-              credentialSource: credSourceByProv.TAVILY,
-            })
-          : true;
+      const searchProviderFits = await Promise.all(
+        webSearchAdapters.map(async (adapter) => {
+          const p = normalizeProviderName(adapter);
+          const units = body.promptIds.length * searchRepetitions;
+          return budgetManager.canSpendProvider({
+            orgId,
+            provider: p,
+            operation: 'search',
+            units,
+            credentialSource: credSourceByProv[p],
+          });
+        }),
+      );
+      const fitsSearch = searchRequests > 0 ? searchProviderFits.every(Boolean) : true;
       const fitsGrounding =
         groundingRequests > 0
           ? await budgetManager.canSpendProvider({
@@ -194,10 +203,11 @@ runsRouter.post(
       const llmRequests = prompts.length * models.length * body.repetitions;
       const searchRequests = prompts.length * webSearchAdapters.length * searchRepetitions;
 
-      const llmByProvider: Record<ByokProvider, number> = {
+      const llmByProvider: Record<'GEMINI' | 'OPENROUTER' | 'TAVILY' | 'SEARXNG', number> = {
         GEMINI: 0,
         OPENROUTER: 0,
         TAVILY: 0,
+        SEARXNG: 0,
       };
       for (const m of models) {
         const prov = normalizeProviderName(m.provider);
@@ -211,7 +221,12 @@ runsRouter.post(
         budgetManager.getStatus(orgId),
       ]);
 
-      const [fitsGemini, fitsOpenRouter, fitsSearch, fitsGrounding] = await Promise.all([
+      const searchByProvider = {
+        SEARXNG: webSearchAdapters.includes('searxng') ? prompts.length * searchRepetitions : 0,
+        TAVILY: webSearchAdapters.includes('tavily') ? prompts.length * searchRepetitions : 0,
+      };
+
+      const [fitsGemini, fitsOpenRouter, fitsSearxng, fitsTavily, fitsGrounding] = await Promise.all([
         llmByProvider.GEMINI > 0
           ? budgetManager.canSpendProvider({
               orgId,
@@ -230,12 +245,21 @@ runsRouter.post(
               credentialSource: orCred.source,
             })
           : Promise.resolve(true),
-        searchRequests > 0
+        searchByProvider.SEARXNG > 0
+          ? budgetManager.canSpendProvider({
+              orgId,
+              provider: 'SEARXNG',
+              operation: 'search',
+              units: searchByProvider.SEARXNG,
+              credentialSource: 'platform',
+            })
+          : Promise.resolve(true),
+        searchByProvider.TAVILY > 0
           ? budgetManager.canSpendProvider({
               orgId,
               provider: 'TAVILY',
               operation: 'search',
-              units: searchRequests,
+              units: searchByProvider.TAVILY,
               credentialSource: tvCred.source,
             })
           : Promise.resolve(true),
@@ -274,11 +298,19 @@ runsRouter.post(
           ),
         );
       }
-      if (!fitsSearch) {
+      if (!fitsSearxng) {
         return next(
           Errors.budgetExceeded(
-            `Run requires ${searchRequests} Tavily credits, exceeding remaining budget.`,
-            { searchRequests, tavily: budgets.tavily },
+            `Run requires ${searchByProvider.SEARXNG} SearXNG search requests, exceeding remaining daily pacing budget.`,
+            { searchRequests: searchByProvider.SEARXNG, searxng: budgets.searxng },
+          ),
+        );
+      }
+      if (!fitsTavily) {
+        return next(
+          Errors.budgetExceeded(
+            `Run requires ${searchByProvider.TAVILY} Tavily credits, exceeding remaining budget.`,
+            { searchRequests: searchByProvider.TAVILY, tavily: budgets.tavily },
           ),
         );
       }
@@ -308,6 +340,7 @@ runsRouter.post(
         systemPromptText: BENCHMARK_SYSTEM_PROMPT,
         temperature: body.temperature,
         maxTokens: body.maxTokens,
+        thinkingLevel: body.thinkingLevel,
         seed: body.seed ?? null,
         repetitions: body.repetitions,
         includeSearch: body.includeSearch,
@@ -322,6 +355,7 @@ runsRouter.post(
       const batchConfig = {
         temperature: body.temperature,
         maxTokens: body.maxTokens,
+        thinkingLevel: body.thinkingLevel,
         seed: body.seed ?? null,
         repetitions: body.repetitions,
         includeSearch: body.includeSearch,
@@ -408,6 +442,7 @@ runsRouter.post(
                 requestParams: {
                   temperature: body.temperature,
                   maxTokens: body.maxTokens,
+                  thinkingLevel: body.thinkingLevel,
                   seed: body.seed ?? null,
                   useGrounding: useGrounding && model.provider === 'gemini',
                 },

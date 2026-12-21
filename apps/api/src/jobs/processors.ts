@@ -104,18 +104,21 @@ export async function processLlmExecute(
   const batchCfg = (run.runBatch.config ?? {}) as {
     temperature?: number;
     maxTokens?: number;
+    thinkingLevel?: 'minimal' | 'low' | 'medium' | 'high' | 'default';
     seed?: number | null;
     useGrounding?: boolean;
   };
   const reqParams = (run.requestParams ?? {}) as {
     temperature?: number;
     maxTokens?: number;
+    thinkingLevel?: 'minimal' | 'low' | 'medium' | 'high' | 'default';
     seed?: number | null;
     useGrounding?: boolean;
   };
 
   const temperature = reqParams.temperature ?? batchCfg.temperature ?? 0.7;
-  const maxTokens = reqParams.maxTokens ?? batchCfg.maxTokens ?? 800;
+  const maxTokens = reqParams.maxTokens ?? batchCfg.maxTokens ?? env.DEFAULT_BENCHMARK_MAX_TOKENS;
+  const thinkingLevel = reqParams.thinkingLevel ?? batchCfg.thinkingLevel ?? env.GEMINI_THINKING_LEVEL;
   const seed = reqParams.seed ?? batchCfg.seed ?? undefined;
   const useGrounding = Boolean(
     (reqParams.useGrounding ?? batchCfg.useGrounding ?? false) && providerEnum === 'GEMINI',
@@ -193,6 +196,7 @@ export async function processLlmExecute(
       ],
       temperature,
       maxTokens,
+      thinkingLevel,
       ...(seed !== null && seed !== undefined ? { seed } : {}),
       country: run.country ?? undefined,
       language: run.language ?? undefined,
@@ -448,27 +452,48 @@ export async function processSearchExecute(
   const expectedCredits = depth === 'advanced' ? 2 : 1;
   const bypassCache = Boolean(params.bypassCache) || searchRun.repetitionIndex > 0;
 
-  let cred: Awaited<ReturnType<typeof resolveProviderCredential>>;
-  try {
-    cred = await resolveProviderCredential(orgId, 'TAVILY');
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Failed to resolve Tavily credential';
+  const searchProviderKey = (searchRun.providerKey || env.DEFAULT_SEARCH_PROVIDER).trim().toLowerCase();
+  const searchProviderEnum: 'SEARXNG' | 'TAVILY' = searchProviderKey === 'tavily' ? 'TAVILY' : 'SEARXNG';
+  const searchBreakerModel = searchProviderKey;
+
+  if (await circuitBreaker.isOpen(searchProviderKey, searchBreakerModel)) {
     await prisma.searchRun.update({
       where: { id: searchRun.id },
       data: {
-        status: 'FAILED',
-        errorKind: 'AUTH_FAILED',
-        errorMessage: msg.slice(0, 500),
+        status: 'SKIPPED_PROVIDER_UNAVAILABLE',
+        errorKind: 'CIRCUIT_OPEN',
+        errorMessage: `Circuit breaker open for ${searchProviderKey}; skipped without consuming retries or budget`,
       },
     });
-    throw new UnrecoverableError(msg);
+    return;
+  }
+
+  let cred: { apiKey: string | null; source: 'byok' | 'platform' | 'none' } = {
+    apiKey: null,
+    source: 'platform',
+  };
+  if (searchProviderEnum === 'TAVILY') {
+    try {
+      cred = await resolveProviderCredential(orgId, 'TAVILY');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to resolve Tavily credential';
+      await prisma.searchRun.update({
+        where: { id: searchRun.id },
+        data: {
+          status: 'FAILED',
+          errorKind: 'AUTH_FAILED',
+          errorMessage: msg.slice(0, 500),
+        },
+      });
+      throw new UnrecoverableError(msg);
+    }
   }
 
   const credentialSource = cred.source === 'byok' ? 'byok' : 'platform';
 
   const reservation = await budgetManager.reserveBudget({
     orgId,
-    provider: 'TAVILY',
+    provider: searchProviderEnum,
     operation: 'search',
     units: expectedCredits,
     credentialSource: cred.source,
@@ -480,19 +505,19 @@ export async function processSearchExecute(
       data: {
         status: 'SKIPPED_BUDGET',
         errorKind: 'QUOTA_EXHAUSTED',
-        errorMessage: reservation.reason ?? 'Tavily credit budget exhausted',
+        errorMessage: reservation.reason ?? `${searchProviderEnum} search budget exhausted`,
       },
     });
     return;
   }
 
-  const provider = getSearchProvider(searchRun.providerKey);
+  const provider = getSearchProvider(searchProviderKey);
   let upstreamCalled = false;
   const callStarted = Date.now();
   const attempt = job.attemptsMade + 1;
 
   try {
-    if (env.PROVIDER_MODE === 'live' && !cred.apiKey) {
+    if (env.PROVIDER_MODE === 'live' && searchProviderEnum === 'TAVILY' && !cred.apiKey) {
       throw new ProviderError({
         kind: 'AUTH_FAILED',
         message: 'TAVILY_API_KEY is not configured (neither organization BYOK nor platform key)',
@@ -511,7 +536,9 @@ export async function processSearchExecute(
       credentialSource,
     });
 
-    // If served from Redis cache, upstream Tavily was NOT called — refund the reservation!
+    await circuitBreaker.recordSuccess(searchProviderKey, searchBreakerModel);
+
+    // If served from Redis cache, upstream search was NOT called — refund the reservation!
     if (res.cacheHit) {
       await budgetManager.refundReservation(reservation.reservationId);
     } else {
@@ -597,7 +624,7 @@ export async function processSearchExecute(
       await tx.usageRecord.create({
         data: {
           organizationId: orgId,
-          provider: 'TAVILY',
+          provider: searchProviderEnum,
           operation: 'search',
           units: res.cacheHit ? 0 : res.creditsUsed,
           referenceId: searchRun.id,
@@ -756,16 +783,20 @@ export async function processSearchExecute(
         ? err
         : new ProviderError({
             kind: 'UPSTREAM_ERROR',
-            message: err instanceof Error ? err.message : 'Unknown Tavily error',
+            message: err instanceof Error ? err.message : `Unknown ${searchProviderKey} error`,
             retryable: true,
           });
+
+    if (upstreamCalled && provErr.kind !== 'INVALID_REQUEST' && provErr.kind !== 'AUTH_FAILED') {
+      await circuitBreaker.recordFailure(searchProviderKey, searchBreakerModel);
+    }
 
     if (!upstreamCalled) {
       await budgetManager.refundReservation(reservation.reservationId);
       await prisma.usageRecord.create({
         data: {
           organizationId: orgId,
-          provider: 'TAVILY',
+          provider: searchProviderEnum,
           operation: 'search',
           units: 0,
           referenceId: searchRun.id,
@@ -781,7 +812,7 @@ export async function processSearchExecute(
       await prisma.usageRecord.create({
         data: {
           organizationId: orgId,
-          provider: 'TAVILY',
+          provider: searchProviderEnum,
           operation: 'search',
           units: expectedCredits,
           referenceId: searchRun.id,

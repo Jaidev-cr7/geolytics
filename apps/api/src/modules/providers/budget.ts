@@ -7,12 +7,14 @@ import { getRedis } from '../../lib/redis.js';
 import { FixtureLlmProvider, FixtureSearchProvider } from './fixtures.js';
 import { GeminiProvider } from './gemini.js';
 import { OpenRouterProvider } from './openrouter.js';
+import { SearxngProvider } from './searxng.js';
 import { TavilyProvider } from './tavily.js';
 import type { LlmProvider, SearchProvider } from './types.js';
 
 export type OpenRouterOperation = 'benchmark' | 'generation';
 export type BudgetOperation = 'benchmark' | 'generation' | 'search' | 'grounding';
 export type CredentialSource = 'platform' | 'byok' | 'none';
+export type BudgetProvider = ByokProvider | 'SEARXNG';
 
 export interface BudgetLimitSnapshot {
   key: string;
@@ -23,7 +25,7 @@ export interface BudgetLimitSnapshot {
 
 export interface ReserveBudgetParams {
   orgId: string;
-  provider: ByokProvider | 'gemini' | 'openrouter' | 'tavily';
+  provider: BudgetProvider | 'gemini' | 'openrouter' | 'tavily' | 'searxng';
   operation: BudgetOperation;
   units?: number;
   credentialSource?: CredentialSource;
@@ -62,12 +64,13 @@ function utcMonthKey(d = new Date()): string {
 }
 
 export function normalizeProviderName(
-  provider: ByokProvider | 'gemini' | 'openrouter' | 'tavily' | string,
-): ByokProvider {
+  provider: BudgetProvider | 'gemini' | 'openrouter' | 'tavily' | 'searxng' | string,
+): BudgetProvider {
   const upper = provider.trim().toUpperCase();
-  if (upper === 'GEMINI') return 'GEMINI';
+  if (upper === 'GEMINI' || upper === 'GOOGLE') return 'GEMINI';
   if (upper === 'OPENROUTER') return 'OPENROUTER';
   if (upper === 'TAVILY') return 'TAVILY';
+  if (upper === 'SEARXNG') return 'SEARXNG';
   return 'GEMINI';
 }
 
@@ -187,7 +190,7 @@ export class BudgetManager {
 
   private async loadOrgOverrides(
     orgId: string,
-    provider: ByokProvider,
+    provider: BudgetProvider,
     operation: BudgetOperation,
   ): Promise<Array<{ operation: string; period: string; limitUnits: number }>> {
     try {
@@ -214,7 +217,7 @@ export class BudgetManager {
 
   private buildCounterSpecs(params: {
     orgId: string;
-    provider: ByokProvider;
+    provider: BudgetProvider;
     operation: BudgetOperation;
     credentialSource: CredentialSource;
     orgOverrides: Array<{ operation: string; period: string; limitUnits: number }>;
@@ -280,6 +283,13 @@ export class BudgetManager {
             ttlSeconds: DAY_TTL_SECONDS,
           });
         }
+      } else if (params.provider === 'SEARXNG') {
+        specs.push({
+          label: 'platform_searxng_day',
+          key: `budget:searxng:day:${today}`,
+          limit: env.SEARXNG_DAILY_REQUEST_LIMIT,
+          ttlSeconds: DAY_TTL_SECONDS,
+        });
       } else if (params.provider === 'TAVILY') {
         specs.push({
           label: 'platform_tavily_day',
@@ -509,7 +519,7 @@ export class BudgetManager {
    */
   async canSpendProvider(params: {
     orgId: string;
-    provider: ByokProvider | 'gemini' | 'openrouter' | 'tavily';
+    provider: BudgetProvider | 'gemini' | 'openrouter' | 'tavily' | 'searxng';
     operation: BudgetOperation;
     units: number;
     credentialSource?: CredentialSource;
@@ -558,6 +568,11 @@ export class BudgetManager {
       generationReserve: number;
       generationUsedToday: number;
     };
+    searxng: {
+      dailyLimit: number;
+      usedToday: number;
+      remainingToday: number;
+    };
     tavily: {
       monthlyLimit: number;
       usedThisMonth: number;
@@ -587,6 +602,7 @@ export class BudgetManager {
       orGlobal,
       orBench,
       orGen,
+      sxDay,
       tvMonth,
       tvDay,
     ] = await Promise.all([
@@ -597,6 +613,7 @@ export class BudgetManager {
       this.getCount(`budget:openrouter:global:${today}`),
       this.getCount(`budget:openrouter:benchmark:${today}`),
       this.getCount(`budget:openrouter:generation:${today}`),
+      this.getCount(`budget:searxng:day:${today}`),
       this.getCount(`budget:tavily:month:${month}`),
       this.getCount(`budget:tavily:day:${today}`),
     ]);
@@ -658,6 +675,11 @@ export class BudgetManager {
         benchmarkUsedToday: orBench,
         generationReserve: env.OPENROUTER_GENERATION_RESERVE,
         generationUsedToday: orGen,
+      },
+      searxng: {
+        dailyLimit: env.SEARXNG_DAILY_REQUEST_LIMIT,
+        usedToday: sxDay,
+        remainingToday: Math.max(0, env.SEARXNG_DAILY_REQUEST_LIMIT - sxDay),
       },
       tavily: {
         monthlyLimit: env.TAVILY_MONTHLY_CREDIT_LIMIT,
@@ -930,13 +952,13 @@ export function getLlmProvider(providerKey?: string, mode?: 'live' | 'fixture'):
 export function getSearchProvider(providerKey?: string, mode?: 'live' | 'fixture'): SearchProvider {
   const env = getEnv();
   const effectiveMode = mode ?? env.PROVIDER_MODE;
-  const effectiveProvider = (providerKey ?? 'tavily').trim().toLowerCase();
+  const effectiveProvider = (providerKey ?? env.DEFAULT_SEARCH_PROVIDER).trim().toLowerCase();
 
   if (effectiveMode === 'fixture') {
-    return new FixtureSearchProvider();
+    return new FixtureSearchProvider(effectiveProvider === 'tavily' ? 'tavily' : 'searxng');
   }
   if (effectiveProvider === 'tavily') {
     return new TavilyProvider();
   }
-  return new TavilyProvider();
+  return new SearxngProvider();
 }

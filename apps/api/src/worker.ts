@@ -38,8 +38,8 @@ async function startWorker(): Promise<void> {
     }),
     new Worker(QUEUE_NAMES.WEB_SEARCH, processSearchExecute, {
       connection,
-      concurrency: 4,
-      limiter: { max: 60, duration: 60000 },
+      concurrency: 1,
+      limiter: { max: 30, duration: 60000 },
       settings: {
         backoffStrategy: providerBackoffStrategy,
       },
@@ -74,7 +74,9 @@ async function startWorker(): Promise<void> {
       queues: Object.values(QUEUE_NAMES),
       providerMode: env.PROVIDER_MODE,
       defaultProvider: env.DEFAULT_LLM_PROVIDER,
+      defaultSearchProvider: env.DEFAULT_SEARCH_PROVIDER,
       llmRpmLimit,
+      searxngMinDelayMs: env.SEARXNG_MIN_DELAY_MS,
     },
     'GEOlytics worker started',
   );

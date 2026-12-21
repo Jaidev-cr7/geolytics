@@ -1,0 +1,19 @@
+# GEOlytics Self-Hosted SearXNG Configuration
+# Runs strictly on the internal Docker bridge network (no public ports exposed).
+# Outbound internet access is used only to query public search engines politely.
+# Rate limiting & 1,500ms pacing + 24h Redis caching are enforced by GEOlytics worker.
+
+use_default_settings: true
+
+server:
+  secret_key: "geolytics-internal-searxng-key-replace-in-prod"
+  limiter: false
+  image_proxy: false
+
+search:
+  safe_search: 0
+  autocomplete: ""
+  default_lang: "en-IN"
+  formats:
+    - html
+    - json

@@ -62,11 +62,13 @@ providersRouter.get(
       res.json({
         providerMode: env.PROVIDER_MODE,
         defaultProvider: env.DEFAULT_LLM_PROVIDER,
+        defaultSearchProvider: env.DEFAULT_SEARCH_PROVIDER,
         allowByokOnly: env.ALLOW_BYOK_ONLY,
         zeroCostDefault:
-          env.DEFAULT_LLM_PROVIDER === 'openrouter' ||
-          env.GEMINI_MODEL.toLowerCase().includes('gemma'),
+          env.DEFAULT_LLM_PROVIDER === 'gemini' ||
+          env.DEFAULT_LLM_PROVIDER === 'openrouter',
         geminiConfigured: Boolean(env.GEMINI_API_KEY.trim()) || byokProviders.includes('GEMINI'),
+        searxngConfigured: Boolean(env.SEARXNG_BASE_URL.trim()),
         openrouterConfigured:
           Boolean(env.OPENROUTER_API_KEY.trim()) || byokProviders.includes('OPENROUTER'),
         tavilyConfigured: Boolean(env.TAVILY_API_KEY.trim()) || byokProviders.includes('TAVILY'),
@@ -76,7 +78,14 @@ providersRouter.get(
             byokConfigured: byokProviders.includes('GEMINI'),
             defaultModel: env.GEMINI_MODEL,
             benchmarkModels: getGeminiModels(env),
+            thinkingLevel: env.GEMINI_THINKING_LEVEL,
             groundingEnabled: env.GEMINI_GROUNDING_ENABLED,
+          },
+          searxng: {
+            configured: Boolean(env.SEARXNG_BASE_URL.trim()),
+            baseUrl: env.SEARXNG_BASE_URL,
+            cacheTtlSeconds: env.SEARXNG_CACHE_TTL_SECONDS,
+            minDelayMs: env.SEARXNG_MIN_DELAY_MS,
           },
           openrouter: {
             platformKeyConfigured: Boolean(env.OPENROUTER_API_KEY.trim()),
@@ -86,6 +95,7 @@ providersRouter.get(
           tavily: {
             platformKeyConfigured: Boolean(env.TAVILY_API_KEY.trim()),
             byokConfigured: byokProviders.includes('TAVILY'),
+            legacyOnly: env.DEFAULT_SEARCH_PROVIDER !== 'tavily',
           },
         },
         circuitBreakers,
@@ -113,6 +123,7 @@ providersRouter.get(
         (acc, r) => {
           if (r.provider === 'GEMINI') acc.geminiRequests += r.units;
           if (r.provider === 'OPENROUTER') acc.openrouterRequests += r.units;
+          if (r.provider === 'SEARXNG') acc.searxngRequests += r.units;
           if (r.provider === 'TAVILY') acc.tavilyCredits += r.units;
           if (r.credentialSource === 'byok') acc.byokRequests += r.units;
           else acc.platformRequests += r.units;
@@ -125,6 +136,7 @@ providersRouter.get(
         {
           geminiRequests: 0,
           openrouterRequests: 0,
+          searxngRequests: 0,
           tavilyCredits: 0,
           totalTokens: 0,
           byokRequests: 0,
@@ -245,7 +257,7 @@ providersRouter.put(
     try {
       const orgId = req.org!.orgId;
       const { provider, operation, period, limitUnits } = req.body as {
-        provider: ByokProvider;
+        provider: ByokProvider | 'SEARXNG';
         operation: 'benchmark' | 'generation' | 'search' | 'grounding';
         period: 'DAY' | 'MONTH';
         limitUnits: number;

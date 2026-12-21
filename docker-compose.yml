@@ -79,9 +79,17 @@ services:
       ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:-change_me_internal_ml_service_token_32_chars}
       PROVIDER_MODE: ${PROVIDER_MODE:-fixture}
       DEFAULT_LLM_PROVIDER: ${DEFAULT_LLM_PROVIDER:-gemini}
+      DEFAULT_SEARCH_PROVIDER: ${DEFAULT_SEARCH_PROVIDER:-searxng}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemma-4-26b-a4b-it}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      GEMINI_BENCHMARK_MODELS: ${GEMINI_BENCHMARK_MODELS:-gemini-3.5-flash-lite,gemini-3.1-flash-lite}
+      GEMINI_GENERATION_MODEL: ${GEMINI_GENERATION_MODEL:-gemini-3.5-flash-lite}
+      GEMINI_THINKING_LEVEL: ${GEMINI_THINKING_LEVEL:-minimal}
+      DEFAULT_BENCHMARK_MAX_TOKENS: ${DEFAULT_BENCHMARK_MAX_TOKENS:-1200}
       GEMINI_GROUNDING_ENABLED: ${GEMINI_GROUNDING_ENABLED:-false}
+      SEARXNG_BASE_URL: http://searxng:8080
+      SEARXNG_CACHE_TTL_SECONDS: ${SEARXNG_CACHE_TTL_SECONDS:-86400}
+      SEARXNG_MIN_DELAY_MS: ${SEARXNG_MIN_DELAY_MS:-1500}
       AUDIT_JS_RENDER_ENABLED: ${AUDIT_JS_RENDER_ENABLED:-false}
       RENDERER_SERVICE_URL: ${RENDERER_SERVICE_URL:-}
     depends_on:
@@ -90,6 +98,8 @@ services:
       redis:
         condition: service_healthy
       ml-service:
+        condition: service_healthy
+      searxng:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:4000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
@@ -117,9 +127,17 @@ services:
       ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:-change_me_internal_ml_service_token_32_chars}
       PROVIDER_MODE: ${PROVIDER_MODE:-fixture}
       DEFAULT_LLM_PROVIDER: ${DEFAULT_LLM_PROVIDER:-gemini}
+      DEFAULT_SEARCH_PROVIDER: ${DEFAULT_SEARCH_PROVIDER:-searxng}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemma-4-26b-a4b-it}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      GEMINI_BENCHMARK_MODELS: ${GEMINI_BENCHMARK_MODELS:-gemini-3.5-flash-lite,gemini-3.1-flash-lite}
+      GEMINI_GENERATION_MODEL: ${GEMINI_GENERATION_MODEL:-gemini-3.5-flash-lite}
+      GEMINI_THINKING_LEVEL: ${GEMINI_THINKING_LEVEL:-minimal}
+      DEFAULT_BENCHMARK_MAX_TOKENS: ${DEFAULT_BENCHMARK_MAX_TOKENS:-1200}
       GEMINI_GROUNDING_ENABLED: ${GEMINI_GROUNDING_ENABLED:-false}
+      SEARXNG_BASE_URL: http://searxng:8080
+      SEARXNG_CACHE_TTL_SECONDS: ${SEARXNG_CACHE_TTL_SECONDS:-86400}
+      SEARXNG_MIN_DELAY_MS: ${SEARXNG_MIN_DELAY_MS:-1500}
       AUDIT_JS_RENDER_ENABLED: ${AUDIT_JS_RENDER_ENABLED:-false}
       RENDERER_SERVICE_URL: ${RENDERER_SERVICE_URL:-}
     depends_on:
@@ -129,11 +147,31 @@ services:
         condition: service_healthy
       ml-service:
         condition: service_healthy
+      searxng:
+        condition: service_healthy
       api:
         condition: service_healthy
     networks:
       - internal
       - renderer_net
+
+  searxng:
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: "0.5"
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ./infra/searxng/settings.yml:/etc/searxng/settings.yml:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null 2>&1 || wget -qO- http://127.0.0.1:8080/ >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 10s
+    networks:
+      - internal
 
   renderer:
     image: mcr.microsoft.com/playwright:v1.50.0-noble

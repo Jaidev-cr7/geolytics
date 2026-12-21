@@ -47,6 +47,7 @@ import {
   type ModelPredictionReveal,
 } from '../lib/api';
 import { useAuth } from '../lib/auth-context';
+import { AtmosphericBackground, GlassPanel, PageHeader } from '../components/ui/Glass';
 
 // ============================================================================
 // Helpers
@@ -318,16 +319,11 @@ export function ProvidersSettingsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="border-b border-[#262633] pb-4">
-        <h1 className="text-xl font-semibold tracking-tight text-[#F5F5F7]">
-          AI Providers &amp; BYOK Credentials
-        </h1>
-        <p className="mt-1 text-xs text-[#A1A1B0]">
-          Google Gemini (<span className="font-mono text-[#C4B5FD]">gemini-3.5-flash-lite</span> primary,{' '}
-          <span className="font-mono text-[#C4B5FD]">gemini-3.1-flash-lite</span> secondary) is the default benchmark answer provider alongside self-hosted{' '}
-          <span className="font-mono text-sky-300">SearXNG</span> for independent web search.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Provider Resilience & BYOK"
+        title="AI Providers & BYOK Credentials"
+        subtitle="Google Gemini (gemini-3.5-flash-lite primary, gemini-3.1-flash-lite secondary) is the default benchmark provider alongside self-hosted SearXNG for independent web search."
+      />
 
       {/* Configured Providers Overview */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -1000,14 +996,11 @@ export function MlSettingsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="border-b border-[#262633] pb-4">
-        <h1 className="text-xl font-semibold tracking-tight text-[#F5F5F7]">
-          ML Models, Blind Human Annotation &amp; Gold Sets
-        </h1>
-        <p className="mt-1 text-xs text-[#A1A1B0]">
-          Build unbiased, blind-reviewed human Gold Sets with inter-annotator agreement (Cohen&apos;s κ / Krippendorff&apos;s α), evaluate sentiment models independently, and separate representative evaluation samples from active-learning samples.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Sentiment Governance & Evaluation"
+        title="ML Models, Blind Human Annotation & Gold Sets"
+        subtitle="Build unbiased, blind-reviewed human Gold Sets with inter-annotator agreement (Cohen's κ / Krippendorff's α), evaluate sentiment models independently, and separate representative evaluation samples from active-learning samples."
+      />
 
       {/* Two Separate CSV Export Modes */}
       <div className="rounded-xl border border-[#262633] bg-[#121216] p-5 space-y-4">
@@ -1745,29 +1738,30 @@ export function MlSettingsPage() {
 
 export function MethodologyPage() {
   return (
-    <div className="min-h-screen bg-[#09090C] px-4 py-8 text-[#F5F5F7] sm:px-6">
-      <div className="mx-auto max-w-4xl space-y-6">
-        <div className="border-b border-[#262633] pb-4">
-          <Link to="/" className="text-xs font-medium text-[#A855F7] hover:text-[#C4B5FD]">
+    <div className="relative min-h-screen bg-[#09080E] px-4 py-10 text-[#F5F1F7] sm:px-6">
+      <AtmosphericBackground />
+      <div className="relative z-10 mx-auto max-w-4xl space-y-6">
+        <div className="border-b border-[rgba(230,210,245,0.12)] pb-5">
+          <Link to="/" className="inline-flex items-center gap-1 text-xs font-semibold text-[#DFFF4F] hover:underline">
             ← Back to workspace
           </Link>
-          <h1 className="mt-2 text-2xl font-semibold tracking-tight text-[#F5F5F7]">
+          <h1 className="mt-3 font-display text-2xl font-bold tracking-[-0.025em] text-[#F5F1F7] sm:text-3xl">
             GEOlytics Measurement Methodology &amp; Limitations
           </h1>
-          <p className="mt-1.5 text-sm text-[#A1A1B0]">
+          <p className="mt-2 text-sm leading-relaxed text-[#B0A7B8]">
             GEOlytics measures visibility via controlled provider APIs (not consumer ChatGPT, Gemini, Perplexity, or Google AI Overview apps) and strictly separates LLM benchmarks, search grounding, provider citations, model-stated URLs, and independent web search.
           </p>
         </div>
 
-        <div className="space-y-3">
+        <div className="space-y-3.5">
           {EVIDENCE_TYPES.map((type) => {
             const meta = EVIDENCE_METADATA[type];
             return (
-              <div key={type} className="rounded-xl border border-[#262633] bg-[#121216] p-5">
-                <div className="text-sm font-semibold text-[#F5F5F7]">{meta.label}</div>
-                <p className="mt-1 text-xs leading-relaxed text-[#A1A1B0]">{meta.description}</p>
-                <p className="mt-2 text-xs text-amber-300">{meta.disclaimer}</p>
-              </div>
+              <GlassPanel key={type} variant="elevated" className="p-5">
+                <div className="font-display text-sm font-semibold text-[#F5F1F7]">{meta.label}</div>
+                <p className="mt-1.5 text-xs leading-relaxed text-[#B0A7B8]">{meta.description}</p>
+                <p className="mt-2.5 text-xs text-amber-200">{meta.disclaimer}</p>
+              </GlassPanel>
             );
           })}
         </div>

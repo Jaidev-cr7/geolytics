@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Building2, Plus, Shield, UserCircle2 } from 'lucide-react';
+import { GlassPanel, PageHeader } from '../components/ui/Glass';
 import { apiFetch, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth-context';
 
@@ -45,63 +46,68 @@ export function AccountPage() {
 
   return (
     <div className="space-y-6">
-      <div className="border-b border-[#262633] pb-4">
-        <h1 className="text-xl font-semibold tracking-tight text-[#F5F5F7]">Profile &amp; Workspace</h1>
-        <p className="mt-1 text-xs text-[#A1A1B0]">
-          Manage your account details, workspace membership, and isolated organizations.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Workspace & Access"
+        title="Profile & Workspace"
+        subtitle="Manage your account identity, isolated multi-tenant organizations, and role-based workspace membership."
+      />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {/* Profile Card */}
-        <section className="rounded-xl border border-[#262633] bg-[#121216] p-5">
-          <div className="flex items-center gap-2 text-sm font-semibold text-[#F5F5F7]">
-            <UserCircle2 className="h-4 w-4 text-[#8B5CF6]" />
-            <h2>Your Account</h2>
+        <GlassPanel variant="elevated" className="p-5 sm:p-6">
+          <div className="flex items-center gap-2.5 text-sm font-semibold text-[#F5F1F7]">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#DFFF4F]/30 bg-[#DFFF4F]/12 text-[#DFFF4F]">
+              <UserCircle2 className="h-4 w-4" />
+            </span>
+            <h2 className="font-display text-base">Your Account</h2>
           </div>
-          <dl className="mt-4 space-y-3 text-xs">
-            <div className="flex items-center justify-between border-b border-[#262633] pb-2.5">
-              <dt className="text-[#717182]">Name</dt>
-              <dd className="font-medium text-[#F5F5F7]">{session?.user.name}</dd>
+          <dl className="mt-5 space-y-3.5 text-xs">
+            <div className="flex items-center justify-between border-b border-[rgba(230,210,245,0.1)] pb-3">
+              <dt className="text-[#81778B]">Name</dt>
+              <dd className="font-semibold text-[#F5F1F7]">{session?.user.name}</dd>
             </div>
-            <div className="flex items-center justify-between border-b border-[#262633] pb-2.5">
-              <dt className="text-[#717182]">Email</dt>
-              <dd className="font-mono text-[#D4D4DE]">{session?.user.email}</dd>
+            <div className="flex items-center justify-between border-b border-[rgba(230,210,245,0.1)] pb-3">
+              <dt className="text-[#81778B]">Email</dt>
+              <dd className="font-mono text-[#E5DCEB]">{session?.user.email}</dd>
             </div>
             <div className="flex items-center justify-between">
-              <dt className="text-[#717182]">Current Workspace Role</dt>
-              <dd className="rounded border border-[#8B5CF6]/35 bg-[#7C3AED]/15 px-2 py-0.5 text-[11px] font-medium text-[#C4B5FD]">
+              <dt className="text-[#81778B]">Current Workspace Role</dt>
+              <dd className="rounded-full border border-[#DFFF4F]/35 bg-[#DFFF4F]/12 px-2.5 py-0.5 text-[11px] font-semibold text-[#DFFF4F]">
                 {currentOrg?.role ?? 'MEMBER'}
               </dd>
             </div>
           </dl>
-        </section>
+        </GlassPanel>
 
         {/* Workspaces Card */}
-        <section className="rounded-xl border border-[#262633] bg-[#121216] p-5">
-          <div className="flex items-center gap-2 text-sm font-semibold text-[#F5F5F7]">
-            <Building2 className="h-4 w-4 text-[#8B5CF6]" />
-            <h2>Your Workspaces</h2>
+        <GlassPanel className="p-5 sm:p-6">
+          <div className="flex items-center gap-2.5 text-sm font-semibold text-[#F5F1F7]">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#A3339B]/35 bg-[#51245F]/35 text-[#E0B3FF]">
+              <Building2 className="h-4 w-4" />
+            </span>
+            <h2 className="font-display text-base">Your Workspaces</h2>
           </div>
           <div className="mt-4 space-y-2">
             {(session?.organizations ?? []).map((org) => (
               <div
                 key={org.id}
-                className="flex items-center justify-between rounded-lg border border-[#262633] bg-[#18181F] px-3 py-2 text-xs"
+                className={`glass-subtle flex items-center justify-between rounded-xl px-3.5 py-2.5 text-xs ${
+                  org.id === currentOrg?.id ? 'border-[#DFFF4F]/35' : ''
+                }`}
               >
                 <div className="min-w-0">
-                  <div className="truncate font-medium text-[#F5F5F7]">{org.name}</div>
-                  <div className="font-mono text-[10px] text-[#717182]">{org.slug}</div>
+                  <div className="truncate font-semibold text-[#F5F1F7]">{org.name}</div>
+                  <div className="font-mono text-[10px] text-[#81778B]">{org.slug}</div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="rounded border border-[#343446] bg-[#121216] px-1.5 py-0.5 text-[10px] text-[#A1A1B0]">
+                  <span className="rounded-full border border-[rgba(230,210,245,0.16)] bg-[#24142C]/70 px-2 py-0.5 text-[10px] text-[#B0A7B8]">
                     {org.role}
                   </span>
                   {org.id !== currentOrg?.id && (
                     <button
                       type="button"
                       onClick={() => navigate(`/app/${org.id}/dashboard`)}
-                      className="text-[11px] font-medium text-[#A855F7] hover:text-[#C4B5FD]"
+                      className="text-[11px] font-semibold text-[#DFFF4F] hover:underline"
                     >
                       Switch
                     </button>
@@ -116,7 +122,7 @@ export function AccountPage() {
               e.preventDefault();
               if (newOrgName.trim().length >= 2) createOrg.mutate();
             }}
-            className="mt-4 flex gap-2 border-t border-[#262633] pt-4"
+            className="mt-4 flex gap-2 border-t border-[rgba(230,210,245,0.1)] pt-4"
           >
             <input
               type="text"
@@ -126,58 +132,58 @@ export function AccountPage() {
               value={newOrgName}
               onChange={(e) => setNewOrgName(e.target.value)}
               placeholder="Create a new workspace…"
-              className="min-w-0 flex-1 rounded-md border border-[#343446] bg-[#18181F] px-3 py-1.5 text-xs text-[#F5F5F7]"
+              className="glass-input min-w-0 flex-1 rounded-xl px-3 py-2 text-xs text-[#F5F1F7]"
             />
             <button
               type="submit"
               disabled={createOrg.isPending}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-[#7C3AED] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#6D28D9] disabled:opacity-50"
+              className="btn-lime inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs disabled:opacity-50"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Create</span>
             </button>
           </form>
           {error && (
-            <p role="alert" className="mt-2 text-xs text-[#FB7185]">
+            <p role="alert" className="mt-2 text-xs text-[#FF8FA0]">
               {error}
             </p>
           )}
-        </section>
+        </GlassPanel>
       </div>
 
-      {/* Workspace Members (Visible to Org ADMINs only) */}
+      {/* Workspace Members (Org ADMINs only) */}
       {isOrgAdmin && (
-        <section className="overflow-hidden rounded-xl border border-[#262633] bg-[#121216]">
-          <div className="flex items-center justify-between border-b border-[#262633] px-5 py-3">
-            <div className="flex items-center gap-2 text-sm font-semibold text-[#F5F5F7]">
-              <Shield className="h-4 w-4 text-[#8B5CF6]" />
-              <h2>Workspace Members</h2>
+        <GlassPanel className="overflow-hidden">
+          <div className="flex items-center justify-between border-b border-[rgba(230,210,245,0.11)] px-5 py-4">
+            <div className="flex items-center gap-2 text-sm font-semibold text-[#F5F1F7]">
+              <Shield className="h-4 w-4 text-[#DFFF4F]" />
+              <h2 className="font-display text-base">Workspace Members</h2>
             </div>
-            <span className="font-mono text-xs tabular-nums text-[#717182]">
+            <span className="font-mono text-xs tabular-nums text-[#81778B]">
               {membersData?.members.length ?? 0} members
             </span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#262633] bg-[#18181F] text-[11px] uppercase tracking-wider text-[#717182]">
+              <thead className="glass-table-head text-[11px] uppercase tracking-wider">
                 <tr>
-                  <th className="px-5 py-2.5 font-medium">Name</th>
-                  <th className="px-4 py-2.5 font-medium">Email</th>
-                  <th className="px-4 py-2.5 font-medium">Role</th>
-                  <th className="px-5 py-2.5 text-right font-medium">Joined</th>
+                  <th className="px-5 py-3 font-semibold">Name</th>
+                  <th className="px-4 py-3 font-semibold">Email</th>
+                  <th className="px-4 py-3 font-semibold">Role</th>
+                  <th className="px-5 py-3 text-right font-semibold">Joined</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#262633]">
+              <tbody className="divide-y divide-[rgba(230,210,245,0.08)]">
                 {(membersData?.members ?? []).map((m) => (
-                  <tr key={m.id} className="hover:bg-[#18181F]">
-                    <td className="px-5 py-2.5 font-medium text-[#F5F5F7]">{m.user.name}</td>
-                    <td className="px-4 py-2.5 font-mono text-[#A1A1B0]">{m.user.email}</td>
-                    <td className="px-4 py-2.5">
-                      <span className="rounded border border-[#343446] bg-[#18181F] px-1.5 py-0.5 text-[10px] font-medium text-[#D4D4DE]">
+                  <tr key={m.id} className="glass-row">
+                    <td className="px-5 py-3 font-semibold text-[#F5F1F7]">{m.user.name}</td>
+                    <td className="px-4 py-3 font-mono text-[#B0A7B8]">{m.user.email}</td>
+                    <td className="px-4 py-3">
+                      <span className="rounded-full border border-[rgba(230,210,245,0.16)] bg-[#24142C]/70 px-2 py-0.5 text-[10px] font-medium text-[#E5DCEB]">
                         {m.role}
                       </span>
                     </td>
-                    <td className="px-5 py-2.5 text-right font-mono tabular-nums text-[#717182]">
+                    <td className="px-5 py-3 text-right font-mono tabular-nums text-[#81778B]">
                       {new Date(m.joinedAt).toLocaleDateString()}
                     </td>
                   </tr>
@@ -185,7 +191,7 @@ export function AccountPage() {
               </tbody>
             </table>
           </div>
-        </section>
+        </GlassPanel>
       )}
     </div>
   );

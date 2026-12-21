@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { Calendar, ChevronLeft, ChevronRight, RotateCcw, Search } from 'lucide-react';
 import {
   EvidenceBadge,
   EvidenceStrip,
   SampleSize,
   type EvidenceSummaryData,
 } from '../components/EvidenceBadge';
+import { GlassPanel, PageHeader } from '../components/ui/Glass';
 import { apiFetch } from '../lib/api';
 
 interface DomainsResponse {
@@ -81,20 +82,19 @@ export function SourcesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#262633] pb-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-[#F5F5F7]">Source &amp; Domain Intelligence</h1>
-          <p className="mt-1 text-xs text-[#A1A1B0]">
-            Independent web search domains, search grounding chunks, provider-returned citations, and unverified model-stated URLs are strictly separated and never pooled. Measured via provider API; not consumer AI apps.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <EvidenceBadge type="WEB_SEARCH" />
-          <EvidenceBadge type="SEARCH_GROUNDING" />
-          <EvidenceBadge type="PROVIDER_CITATION" />
-          <EvidenceBadge type="MODEL_STATED_URL" />
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Source Provenance"
+        title="Sources & Domain Intelligence"
+        subtitle="Independent web search domains, search grounding chunks, provider-returned citations, and unverified model-stated URLs are strictly separated and never pooled."
+        actions={
+          <>
+            <EvidenceBadge type="WEB_SEARCH" />
+            <EvidenceBadge type="SEARCH_GROUNDING" />
+            <EvidenceBadge type="PROVIDER_CITATION" />
+            <EvidenceBadge type="MODEL_STATED_URL" />
+          </>
+        }
+      />
 
       {/* Provenance Strip + Date Filter */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -109,8 +109,9 @@ export function SourcesPage() {
           }
           className="flex-1"
         />
-        <div className="flex items-center gap-2 rounded-xl border border-[#262633] bg-[#121216] px-3 py-2 text-xs">
-          <label className="inline-flex items-center gap-1.5 text-[#717182]">
+        <GlassPanel className="flex flex-wrap items-center gap-2 px-3.5 py-2 text-xs">
+          <label className="inline-flex items-center gap-1.5 text-[#81778B]">
+            <Calendar className="h-3.5 w-3.5 text-[#A3339B]" />
             <span>From</span>
             <input
               type="date"
@@ -119,10 +120,10 @@ export function SourcesPage() {
                 setFromDate(e.target.value);
                 setPage(1);
               }}
-              className="rounded-md border border-[#343446] bg-[#18181F] px-2 py-1 text-xs text-[#F5F5F7]"
+              className="glass-input rounded-xl px-2 py-1 text-xs text-[#F5F1F7]"
             />
           </label>
-          <label className="inline-flex items-center gap-1.5 text-[#717182]">
+          <label className="inline-flex items-center gap-1.5 text-[#81778B]">
             <span>To</span>
             <input
               type="date"
@@ -131,7 +132,7 @@ export function SourcesPage() {
                 setToDate(e.target.value);
                 setPage(1);
               }}
-              className="rounded-md border border-[#343446] bg-[#18181F] px-2 py-1 text-xs text-[#F5F5F7]"
+              className="glass-input rounded-xl px-2 py-1 text-xs text-[#F5F1F7]"
             />
           </label>
           {(fromDate || toDate) && (
@@ -141,24 +142,27 @@ export function SourcesPage() {
                 setFromDate('');
                 setToDate('');
               }}
-              className="rounded-md border border-[#262633] px-2 py-1 text-[11px] text-[#A1A1B0] hover:bg-[#18181F]"
+              className="btn-glass inline-flex items-center gap-1 rounded-xl px-2.5 py-1 text-[11px]"
             >
-              Clear
+              <RotateCcw className="h-3 w-3" />
+              <span>Clear</span>
             </button>
           )}
-        </div>
+        </GlassPanel>
       </div>
 
-      {/* Independent Web Search Domains */}
-      <div className="overflow-hidden rounded-xl border border-sky-500/20 bg-[#121216]">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#262633] px-5 py-3.5">
+      {/* Independent Web Search Domains Table */}
+      <GlassPanel variant="elevated" className="overflow-hidden border-[#5CE1E6]/22">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[rgba(230,210,245,0.11)] px-5 py-4">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-sm font-semibold text-[#F5F5F7]">Independent Web Search Domains</h2>
+            <h2 className="font-display text-base font-semibold text-[#F5F1F7]">
+              Independent Web Search Domains
+            </h2>
             <EvidenceBadge type="WEB_SEARCH" />
             <SampleSize n={data?.webSearchDomains.n ?? 0} unit="results" />
           </div>
           <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#717182]" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#81778B]" />
             <input
               id="sources-search"
               name="sourcesSearch"
@@ -170,53 +174,53 @@ export function SourcesPage() {
                 setPage(1);
               }}
               placeholder="Filter domain or category…"
-              className="w-full rounded-md border border-[#343446] bg-[#18181F] py-1.5 pl-8 pr-3 text-xs text-[#F5F5F7]"
+              className="glass-input w-full rounded-xl py-1.5 pl-8 pr-3 text-xs text-[#F5F1F7]"
             />
           </div>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-[#262633] bg-[#18181F] text-[11px] uppercase tracking-wider text-[#717182]">
+            <thead className="glass-table-head text-[11px] uppercase tracking-wider">
               <tr>
-                <th className="px-5 py-2.5 font-medium">Domain</th>
-                <th className="px-4 py-2.5 font-medium">Category</th>
-                <th className="px-4 py-2.5 font-medium">Ownership</th>
-                <th className="px-4 py-2.5 text-right font-medium">Appearances</th>
-                <th className="px-4 py-2.5 text-right font-medium">Mean Rank</th>
-                <th className="px-5 py-2.5 text-right font-medium">Share</th>
+                <th className="px-5 py-3 font-semibold">Domain</th>
+                <th className="px-4 py-3 font-semibold">Category</th>
+                <th className="px-4 py-3 font-semibold">Ownership</th>
+                <th className="px-4 py-3 text-right font-semibold">Appearances</th>
+                <th className="px-4 py-3 text-right font-semibold">Mean Rank</th>
+                <th className="px-5 py-3 text-right font-semibold">Share</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#262633]">
+            <tbody className="divide-y divide-[rgba(230,210,245,0.08)]">
               {isLoading ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-8 text-center text-[#717182]">
+                  <td colSpan={6} className="px-5 py-8 text-center text-[#81778B]">
                     Loading domain breakdown…
                   </td>
                 </tr>
               ) : (
                 pageRows.map((d) => (
-                  <tr key={d.domain} className="transition-colors hover:bg-[#18181F]">
-                    <td className="px-5 py-2.5 font-medium text-[#F5F5F7]">{d.domain}</td>
-                    <td className="px-4 py-2.5 text-[#A1A1B0]">{d.category}</td>
-                    <td className="px-4 py-2.5">
+                  <tr key={d.domain} className="glass-row">
+                    <td className="px-5 py-3 font-semibold text-[#F5F1F7]">{d.domain}</td>
+                    <td className="px-4 py-3 text-[#B0A7B8]">{d.category}</td>
+                    <td className="px-4 py-3">
                       <span
-                        className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
                           d.ownership === 'OWNED'
-                            ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                            ? 'border-[#DFFF4F]/35 bg-[#DFFF4F]/12 text-[#DFFF4F]'
                             : d.ownership === 'COMPETITOR'
-                              ? 'border-amber-500/30 bg-amber-500/10 text-amber-300'
-                              : 'border-[#343446] bg-[#18181F] text-[#A1A1B0]'
+                              ? 'border-amber-400/30 bg-amber-400/12 text-amber-200'
+                              : 'border-[rgba(230,210,245,0.16)] bg-[#24142C]/65 text-[#B0A7B8]'
                         }`}
                       >
                         {d.ownership}
                       </span>
                     </td>
-                    <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[#D4D4DE]">{d.count}</td>
-                    <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[#A1A1B0]">
+                    <td className="px-4 py-3 text-right font-mono tabular-nums text-[#E5DCEB]">{d.count}</td>
+                    <td className="px-4 py-3 text-right font-mono tabular-nums text-[#B0A7B8]">
                       {d.meanRank.toFixed(1)}
                     </td>
-                    <td className="px-5 py-2.5 text-right font-mono tabular-nums text-[#F5F5F7]">
+                    <td className="px-5 py-3 text-right font-mono font-semibold tabular-nums text-[#7BE3F6]">
                       {(d.share * 100).toFixed(1)}%
                     </td>
                   </tr>
@@ -224,7 +228,7 @@ export function SourcesPage() {
               )}
               {!isLoading && pageRows.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-5 py-8 text-center text-[#717182]">
+                  <td colSpan={6} className="px-5 py-8 text-center text-[#81778B]">
                     No web search domains match this filter.
                   </td>
                 </tr>
@@ -234,7 +238,7 @@ export function SourcesPage() {
         </div>
 
         {filteredDomains.length > PAGE_SIZE && (
-          <div className="flex items-center justify-between border-t border-[#262633] px-5 py-3 text-xs text-[#A1A1B0]">
+          <div className="flex items-center justify-between border-t border-[rgba(230,210,245,0.1)] px-5 py-3 text-xs text-[#B0A7B8]">
             <span className="font-mono tabular-nums">
               Showing {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, filteredDomains.length)} of{' '}
               {filteredDomains.length} domains
@@ -244,7 +248,7 @@ export function SourcesPage() {
                 type="button"
                 disabled={safePage <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="inline-flex items-center gap-1 rounded-md border border-[#262633] bg-[#18181F] px-2.5 py-1 hover:bg-[#20202A] disabled:opacity-40"
+                className="btn-glass inline-flex items-center gap-1 rounded-xl px-2.5 py-1 disabled:opacity-40"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
                 <span>Prev</span>
@@ -256,7 +260,7 @@ export function SourcesPage() {
                 type="button"
                 disabled={safePage >= totalPages}
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                className="inline-flex items-center gap-1 rounded-md border border-[#262633] bg-[#18181F] px-2.5 py-1 hover:bg-[#20202A] disabled:opacity-40"
+                className="btn-glass inline-flex items-center gap-1 rounded-xl px-2.5 py-1 disabled:opacity-40"
               >
                 <span>Next</span>
                 <ChevronRight className="h-3.5 w-3.5" />
@@ -264,89 +268,87 @@ export function SourcesPage() {
             </div>
           </div>
         )}
-      </div>
+      </GlassPanel>
 
-      {/* Three Strictly Separated LLM Citation / Grounding Evidence Panels */}
+      {/* Separated Citation & Grounding Evidence Cards */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <div className="rounded-xl border border-teal-500/25 bg-[#121216] p-5">
+        <GlassPanel className="border-teal-400/22 p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-[#F5F5F7]">Search Grounding Domains</h2>
-            <div className="flex items-center gap-2">
+            <h2 className="font-display text-sm font-semibold text-[#F5F1F7]">Search Grounding Domains</h2>
+            <div className="flex items-center gap-1.5">
               <EvidenceBadge type="SEARCH_GROUNDING" />
               <SampleSize n={data?.searchGroundingDomains?.n ?? 0} min={1} unit="chunks" />
             </div>
           </div>
-          <p className="mb-3 text-[11px] text-[#717182]">
-            Grounding chunks returned by search-grounded model calls (e.g., Google Search grounding). Never mixed with ungrounded answers or Tavily search.
+          <p className="mb-3.5 text-[11px] leading-relaxed text-[#81778B]">
+            Grounding chunks returned by search-grounded model calls. Never mixed with ungrounded answers or independent web search.
           </p>
           <div className="flex flex-wrap gap-2">
             {(data?.searchGroundingDomains?.items ?? []).map((d) => (
               <span
                 key={d.domain}
-                className="rounded border border-teal-500/25 bg-teal-500/10 px-2.5 py-1 font-mono text-xs text-teal-300"
+                className="rounded-full border border-teal-400/30 bg-teal-400/12 px-2.5 py-1 font-mono text-xs text-teal-200"
               >
                 {d.domain} ({d.count})
               </span>
             ))}
             {(data?.searchGroundingDomains?.items ?? []).length === 0 && (
-              <span className="text-xs text-[#717182]">
-                No search-grounding chunks recorded yet.
-              </span>
+              <span className="text-xs text-[#81778B]">No search-grounding chunks recorded yet.</span>
             )}
           </div>
-        </div>
+        </GlassPanel>
 
-        <div className="rounded-xl border border-emerald-500/25 bg-[#121216] p-5">
+        <GlassPanel className="border-[#C8F560]/22 p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-[#F5F5F7]">Provider-Returned Citations</h2>
-            <div className="flex items-center gap-2">
+            <h2 className="font-display text-sm font-semibold text-[#F5F1F7]">Provider-Returned Citations</h2>
+            <div className="flex items-center gap-1.5">
               <EvidenceBadge type="PROVIDER_CITATION" />
               <SampleSize n={data?.providerCitationDomains?.n ?? 0} min={1} unit="URLs" />
             </div>
           </div>
-          <p className="mb-3 text-[11px] text-[#717182]">
+          <p className="mb-3.5 text-[11px] leading-relaxed text-[#81778B]">
             Structured citation annotations explicitly returned by the LLM provider API metadata.
           </p>
           <div className="flex flex-wrap gap-2">
             {(data?.providerCitationDomains?.items ?? []).map((d) => (
               <span
                 key={d.domain}
-                className="rounded border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 font-mono text-xs text-emerald-300"
+                className="rounded-full border border-[#C8F560]/30 bg-[#C8F560]/12 px-2.5 py-1 font-mono text-xs text-[#D9FA84]"
               >
                 {d.domain} ({d.count})
               </span>
             ))}
             {(data?.providerCitationDomains?.items ?? []).length === 0 && (
-              <span className="text-xs text-[#717182]">No provider-returned citation objects recorded yet.</span>
+              <span className="text-xs text-[#81778B]">No provider-returned citation objects recorded yet.</span>
             )}
           </div>
-        </div>
+        </GlassPanel>
 
-        <div className="rounded-xl border border-amber-500/25 bg-[#121216] p-5">
+        <GlassPanel className="border-amber-400/22 p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-[#F5F5F7]">Model-Stated Domains (Unverified)</h2>
-            <div className="flex items-center gap-2">
+            <h2 className="font-display text-sm font-semibold text-[#F5F1F7]">Model-Stated Domains</h2>
+            <div className="flex items-center gap-1.5">
               <EvidenceBadge type="MODEL_STATED_URL" />
               <SampleSize n={data?.modelStatedDomains.n ?? 0} min={1} unit="URLs" />
             </div>
           </div>
-          <p className="mb-3 text-[11px] text-[#717182]">
+          <p className="mb-3.5 text-[11px] leading-relaxed text-[#81778B]">
             URLs written inline by LLMs inside answer prose. Unverified; models may hallucinate URLs.
           </p>
           <div className="flex flex-wrap gap-2">
             {(data?.modelStatedDomains.items ?? []).map((d) => (
               <span
                 key={d.domain}
-                className="rounded border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 font-mono text-xs text-amber-300"
+                className="rounded-full border border-amber-400/30 bg-amber-400/12 px-2.5 py-1 font-mono text-xs text-amber-200"
               >
                 {d.domain} ({d.count})
               </span>
             ))}
             {(data?.modelStatedDomains.items ?? []).length === 0 && (
-              <span className="text-xs text-[#717182]">No model-stated URLs extracted yet.</span>
+              <span className="text-xs text-[#81778B]">No model-stated URLs extracted yet.</span>
             )}
           </div>
-        </div>
+        </GlassPanel>
       </div>
     </div>
   );

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowRight, Radar } from 'lucide-react';
+import { ArrowRight, Calendar, Radar, RotateCcw, Sparkles } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
   ChangeStatusBadge,
@@ -11,6 +11,18 @@ import {
   SampleSize,
   type EvidenceSummaryData,
 } from '../components/EvidenceBadge';
+import {
+  CHART_AXIS_LINE,
+  CHART_AXIS_TICK,
+  CHART_COLORS,
+  CHART_GRID_STROKE,
+  CHART_TOOLTIP_STYLE,
+  GlassPanel,
+  LoadingSkeleton,
+  MetricCard,
+  PageHeader,
+  SENTIMENT_BAR_CLASS,
+} from '../components/ui/Glass';
 import { apiFetch, type PeriodComparisonData, type PeriodComparisonGridPayload } from '../lib/api';
 
 interface CiRange {
@@ -76,13 +88,6 @@ interface SentimentResponse {
   warning?: string | null;
   distribution: Array<{ label: string; count: number; share: number }>;
 }
-
-const SENTIMENT_COLORS: Record<string, string> = {
-  POSITIVE: 'bg-emerald-400',
-  NEGATIVE: 'bg-[#FB7185]',
-  NEUTRAL: 'bg-[#717182]',
-  MIXED: 'bg-amber-400',
-};
 
 function formatCiPct(ci?: CiRange | null): string | null {
   if (!ci || typeof ci.lower !== 'number' || typeof ci.upper !== 'number') return null;
@@ -163,7 +168,7 @@ export function DashboardPage() {
   });
 
   if (isLoading) {
-    return <div className="py-10 text-xs text-[#717182]">Loading workspace overview…</div>;
+    return <LoadingSkeleton rows={2} />;
   }
 
   const availableModels = data?.models ?? [];
@@ -187,26 +192,24 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header + Primary Action */}
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#262633] pb-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-[#F5F5F7]">Visibility Overview</h1>
-          <p className="mt-1 text-xs text-[#A1A1B0]">
-            Controlled LLM benchmark metrics kept strictly separate from search grounding and independent web search evidence. Measured via provider API; not consumer AI apps.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <EvidenceBadge type="LLM_BENCHMARK" model={activeModel} />
-          <EvidenceBadge type="WEB_SEARCH" />
-          <Link
-            to={`/app/${orgId}/live-check`}
-            className="inline-flex items-center gap-1.5 rounded-md bg-[#7C3AED] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#6D28D9]"
-          >
-            <Radar className="h-3.5 w-3.5" />
-            <span>Run Live Check</span>
-          </Link>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="AI Search Visibility Intelligence"
+        title="Visibility Overview"
+        subtitle="Controlled LLM benchmark metrics kept strictly separate from search grounding and independent web search evidence. Measured via provider API; not consumer AI apps."
+        actions={
+          <>
+            <EvidenceBadge type="LLM_BENCHMARK" model={activeModel} />
+            <EvidenceBadge type="WEB_SEARCH" />
+            <Link
+              to={`/app/${orgId}/live-check`}
+              className="btn-lime inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs"
+            >
+              <Radar className="h-3.5 w-3.5" />
+              <span>Run Live Check</span>
+            </Link>
+          </>
+        }
+      />
 
       {/* Evidence Provenance Strip */}
       <EvidenceStrip
@@ -216,16 +219,49 @@ export function DashboardPage() {
         fallbackModels={availableModels}
       />
 
+      {/* Quick Live Check Command Stage */}
+      <GlassPanel variant="elevated" className="p-3.5 sm:p-4">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const q = quickQuestion.trim();
+            navigate(q ? `/app/${orgId}/live-check?q=${encodeURIComponent(q)}` : `/app/${orgId}/live-check`);
+          }}
+          className="flex flex-col gap-3 sm:flex-row sm:items-center"
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-3 px-1">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#DFFF4F]/30 bg-[#DFFF4F]/12 text-[#DFFF4F]">
+              <Sparkles className="h-4 w-4" />
+            </span>
+            <input
+              type="text"
+              aria-label="Ask a question for a live brand visibility check"
+              value={quickQuestion}
+              onChange={(e) => setQuickQuestion(e.target.value)}
+              placeholder="Run an instant live visibility check: e.g. Which payment gateway has the best developer APIs?"
+              className="min-w-0 flex-1 border-0 bg-transparent px-1 py-1 text-sm text-[#F5F1F7] placeholder:text-[#81778B] focus:shadow-none"
+            />
+          </div>
+          <button
+            type="submit"
+            className="btn-glass inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold hover:border-[#DFFF4F]/45 hover:text-[#DFFF4F]"
+          >
+            <span>Check Now</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </form>
+      </GlassPanel>
+
       {/* Filter & Period Comparison Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#262633] bg-[#121216] p-3.5 text-xs">
+      <GlassPanel className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs">
         <div className="flex flex-wrap items-center gap-3">
           {availableModels.length > 1 && (
-            <label className="inline-flex items-center gap-1.5 text-[#A1A1B0]">
-              <span>Served model</span>
+            <label className="inline-flex items-center gap-2 text-[#B0A7B8]">
+              <span className="text-[11px] font-medium text-[#81778B]">Served model</span>
               <select
                 value={activeModel ?? ''}
                 onChange={(e) => setSelectedModel(e.target.value)}
-                className="rounded-md border border-[#343446] bg-[#18181F] px-2.5 py-1 font-mono text-xs text-[#F5F5F7]"
+                className="glass-input rounded-xl px-2.5 py-1.5 font-mono text-xs text-[#F5F1F7]"
               >
                 {availableModels.map((m) => (
                   <option key={m} value={m}>
@@ -235,14 +271,15 @@ export function DashboardPage() {
               </select>
             </label>
           )}
-          <label className="inline-flex items-center gap-1.5 text-[#717182]">
+          <label className="flex flex-wrap items-center gap-2 text-[#81778B]">
+            <Calendar className="h-3.5 w-3.5 text-[#A3339B]" />
             <span>Period</span>
             <input
               type="date"
               aria-label="Current period start"
               value={fromDate}
               onChange={(e) => setFromDate(e.target.value)}
-              className="rounded-md border border-[#343446] bg-[#18181F] px-2 py-1 text-xs text-[#F5F5F7]"
+              className="glass-input max-w-full rounded-xl px-2.5 py-1 text-xs text-[#F5F1F7]"
             />
             <span>–</span>
             <input
@@ -250,20 +287,20 @@ export function DashboardPage() {
               aria-label="Current period end"
               value={toDate}
               onChange={(e) => setToDate(e.target.value)}
-              className="rounded-md border border-[#343446] bg-[#18181F] px-2 py-1 text-xs text-[#F5F5F7]"
+              className="glass-input max-w-full rounded-xl px-2.5 py-1 text-xs text-[#F5F1F7]"
             />
           </label>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <label className="inline-flex items-center gap-1.5 text-[#717182]">
+          <label className="flex flex-wrap items-center gap-2 text-[#81778B]">
             <span>Compare baseline</span>
             <input
               type="date"
               aria-label="Baseline comparison start"
               value={compareFrom}
               onChange={(e) => setCompareFrom(e.target.value)}
-              className="rounded-md border border-[#343446] bg-[#18181F] px-2 py-1 text-xs text-[#F5F5F7]"
+              className="glass-input max-w-full rounded-xl px-2.5 py-1 text-xs text-[#F5F1F7]"
             />
             <span>–</span>
             <input
@@ -271,7 +308,7 @@ export function DashboardPage() {
               aria-label="Baseline comparison end"
               value={compareTo}
               onChange={(e) => setCompareTo(e.target.value)}
-              className="rounded-md border border-[#343446] bg-[#18181F] px-2 py-1 text-xs text-[#F5F5F7]"
+              className="glass-input max-w-full rounded-xl px-2.5 py-1 text-xs text-[#F5F1F7]"
             />
           </label>
           {(fromDate || toDate || compareFrom || compareTo) && (
@@ -283,62 +320,34 @@ export function DashboardPage() {
                 setCompareFrom('');
                 setCompareTo('');
               }}
-              className="rounded-md border border-[#262633] px-2 py-1 text-[11px] text-[#A1A1B0] hover:bg-[#18181F] hover:text-[#F5F5F7]"
+              className="btn-glass inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px]"
             >
-              Reset
+              <RotateCcw className="h-3 w-3" />
+              <span>Reset</span>
             </button>
           )}
         </div>
-      </div>
-
-      {/* Quick Live Check Bar */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          const q = quickQuestion.trim();
-          navigate(q ? `/app/${orgId}/live-check?q=${encodeURIComponent(q)}` : `/app/${orgId}/live-check`);
-        }}
-        className="flex flex-col gap-2.5 rounded-xl border border-[#262633] bg-[#121216] p-3.5 sm:flex-row sm:items-center"
-      >
-        <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          <Radar className="h-4 w-4 shrink-0 text-[#8B5CF6]" strokeWidth={1.75} />
-          <input
-            type="text"
-            aria-label="Ask a question for a live brand visibility check"
-            value={quickQuestion}
-            onChange={(e) => setQuickQuestion(e.target.value)}
-            placeholder="Run a single-sample live check: e.g. Which payment gateway has the best developer docs?"
-            className="min-w-0 flex-1 border-0 bg-transparent px-1 py-1 text-sm text-[#F5F5F7] placeholder:text-[#717182] focus-visible:outline-none"
-          />
-        </div>
-        <button
-          type="submit"
-          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border border-[#343446] bg-[#18181F] px-3.5 py-2 text-xs font-medium text-[#F5F5F7] transition-colors hover:border-[#8B5CF6]/50 hover:bg-[#20202A]"
-        >
-          <span>Check Now</span>
-          <ArrowRight className="h-3.5 w-3.5" />
-        </button>
-      </form>
+      </GlassPanel>
 
       {data?.warnings?.map((w) => (
         <div
           key={w}
-          className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-300"
+          className="rounded-2xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-xs text-amber-200 backdrop-blur-md"
         >
           {w}
         </div>
       ))}
 
-      {/* Compact KPI Strip */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Tiered KPI Strip */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {primaryMetric ? (
           <>
-            <div className="rounded-xl border border-[#262633] bg-[#121216] p-4">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-medium uppercase tracking-wider text-[#717182]">
-                  Brand Mention Rate
-                </span>
-                {primaryComparison && (
+            <MetricCard
+              label="Brand Mention Rate"
+              accent="lime"
+              value={`${(primaryMetric.mentionRate * 100).toFixed(1)}%`}
+              badge={
+                primaryComparison ? (
                   <ChangeStatusBadge
                     status={primaryComparison.status}
                     delta={primaryComparison.delta ?? primaryComparison.pointDelta}
@@ -348,118 +357,105 @@ export function DashboardPage() {
                     adjustedPValue={primaryComparison.adjustedPValue}
                     exploratory={primaryComparison.exploratory}
                   />
-                )}
-              </div>
-              <div className="mt-2 flex items-baseline justify-between gap-2">
-                <span className="text-2xl font-semibold tracking-tight text-[#F5F5F7] tabular-nums">
-                  {(primaryMetric.mentionRate * 100).toFixed(1)}%
-                </span>
-                <SampleSize n={primaryMetric.promptCount} unit="prompts" />
-              </div>
-              {formatCiPct(primaryMetric.mentionRateCi) && (
-                <div className="mt-1 font-mono text-[11px] text-[#A1A1B0] tabular-nums">
-                  {formatCiPct(primaryMetric.mentionRateCi)} (bootstrap)
+                ) : (
+                  <SampleSize n={primaryMetric.promptCount} unit="prompts" />
+                )
+              }
+              subtitle={
+                formatCiPct(primaryMetric.mentionRateCi)
+                  ? `${formatCiPct(primaryMetric.mentionRateCi)} (bootstrap)`
+                  : `n=${primaryMetric.promptCount} prompts · ${primaryMetric.responseCount} reps`
+              }
+              meta={
+                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+                  <span className="truncate">
+                    {primaryMetric.brandName} · {primaryMetric.servedModel}
+                  </span>
+                  {(primaryMetric.routingMismatchCount ?? 0) > 0 && (
+                    <ModelRoutingBadge
+                      routing="MISMATCH"
+                      requestedModel={primaryMetric.requestedModels?.[0]}
+                      servedModel={primaryMetric.servedModel}
+                    />
+                  )}
                 </div>
-              )}
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-[#717182]">
-                <span className="truncate">
-                  {primaryMetric.brandName} · {primaryMetric.servedModel}
-                </span>
-                {(primaryMetric.routingMismatchCount ?? 0) > 0 && (
-                  <ModelRoutingBadge
-                    routing="MISMATCH"
-                    requestedModel={primaryMetric.requestedModels?.[0]}
-                    servedModel={primaryMetric.servedModel}
-                  />
-                )}
-              </div>
-            </div>
+              }
+            />
 
-            <div className="rounded-xl border border-[#262633] bg-[#121216] p-4">
-              <div className="text-[11px] font-medium uppercase tracking-wider text-[#717182]">
-                Share of Voice
-              </div>
-              <div className="mt-2 text-2xl font-semibold tracking-tight text-[#A855F7] tabular-nums">
-                {(primaryMetric.shareOfVoice * 100).toFixed(1)}%
-              </div>
-              {formatCiPct(primaryMetric.shareOfVoiceCi) ? (
-                <div className="mt-1 font-mono text-[11px] text-[#A1A1B0] tabular-nums">
-                  {formatCiPct(primaryMetric.shareOfVoiceCi)}
-                </div>
-              ) : null}
-              <div className="mt-1.5 text-[11px] text-[#717182]">Presence-based across tracked brands</div>
-            </div>
+            <MetricCard
+              label="Share of Voice"
+              accent="purple"
+              value={`${(primaryMetric.shareOfVoice * 100).toFixed(1)}%`}
+              subtitle={formatCiPct(primaryMetric.shareOfVoiceCi) ?? 'Presence-based share'}
+              meta="Presence-based across tracked brands"
+            />
 
-            <div className="rounded-xl border border-[#262633] bg-[#121216] p-4">
-              <div className="text-[11px] font-medium uppercase tracking-wider text-[#717182]">
-                Conditional Prominence
-              </div>
-              <div className="mt-2 text-2xl font-semibold tracking-tight text-[#F5F5F7] tabular-nums">
-                {primaryMetric.conditionalProminence.toFixed(2)}
-              </div>
-              {typeof primaryMetric.unconditionalProminence === 'number' && (
-                <div className="mt-1 font-mono text-[11px] text-[#A1A1B0] tabular-nums">
-                  Unconditional (macro): {primaryMetric.unconditionalProminence.toFixed(2)}
-                </div>
-              )}
-              <div className="mt-1.5 text-[11px] text-[#717182]">Valid-rank mean 1/rank when mentioned</div>
-            </div>
+            <MetricCard
+              label="Conditional Prominence"
+              accent="default"
+              value={primaryMetric.conditionalProminence.toFixed(2)}
+              subtitle={
+                typeof primaryMetric.unconditionalProminence === 'number'
+                  ? `Unconditional (macro): ${primaryMetric.unconditionalProminence.toFixed(2)}`
+                  : undefined
+              }
+              meta="Valid-rank mean 1/rank when mentioned"
+            />
           </>
         ) : (
-          <div className="rounded-xl border border-[#262633] bg-[#121216] p-4 text-xs text-[#A1A1B0] sm:col-span-2 lg:col-span-3">
+          <GlassPanel className="flex items-center p-5 text-xs text-[#B0A7B8] sm:col-span-2 lg:col-span-3">
             Configure a primary brand and run a benchmark to populate LLM visibility metrics.
-          </div>
+          </GlassPanel>
         )}
 
-        <div className="rounded-xl border border-[#262633] bg-[#121216] p-4">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-medium uppercase tracking-wider text-[#717182]">
-              Owned Web Visibility
-            </span>
-            <EvidenceBadge type="WEB_SEARCH" />
-          </div>
-          <div className="mt-2 flex items-baseline justify-between gap-2">
-            <span className="text-2xl font-semibold tracking-tight text-sky-300 tabular-nums">
-              {Math.round((data?.webSearchSummary.ownedDomainVisibilityRate ?? 0) * 100)}%
-            </span>
-            <SampleSize n={data?.webSearchSummary.n ?? 0} unit="prompts" />
-          </div>
-          <div className="mt-1.5 text-[11px] text-[#717182]">Independent web search (never pooled with LLMs)</div>
-          {data?.searchGroundingSummary && (
-            <div className="mt-2 flex items-center gap-1.5 border-t border-[#262633] pt-2">
-              <EvidenceBadge type="SEARCH_GROUNDING" />
-              <span className="font-mono text-[11px] text-teal-300 tabular-nums">
-                n={data.searchGroundingSummary.n}
-              </span>
+        <MetricCard
+          label="Owned Web Visibility"
+          accent="cyan"
+          value={`${Math.round((data?.webSearchSummary.ownedDomainVisibilityRate ?? 0) * 100)}%`}
+          badge={<EvidenceBadge type="WEB_SEARCH" />}
+          subtitle={<SampleSize n={data?.webSearchSummary.n ?? 0} unit="prompts" />}
+          meta={
+            <div>
+              <div>Independent web search (never pooled with LLMs)</div>
+              {data?.searchGroundingSummary && (
+                <div className="mt-2 flex items-center gap-1.5 border-t border-[rgba(230,210,245,0.1)] pt-2">
+                  <EvidenceBadge type="SEARCH_GROUNDING" />
+                  <span className="font-mono text-[11px] text-teal-200 tabular-nums">
+                    n={data.searchGroundingSummary.n}
+                  </span>
+                </div>
+              )}
             </div>
-          )}
-        </div>
+          }
+        />
       </div>
 
       {/* Main Analytics Split */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <div className="rounded-xl border border-[#262633] bg-[#121216] p-5 lg:col-span-8">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <GlassPanel className="p-5 sm:p-6 lg:col-span-8">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-sm font-semibold text-[#F5F5F7]">Brand vs. Competitor Visibility</h2>
-              <p className="mt-0.5 text-xs text-[#717182]">
+              <h2 className="font-display text-base font-semibold tracking-tight text-[#F5F1F7]">
+                Brand vs. Competitor Visibility
+              </h2>
+              <p className="mt-0.5 text-xs text-[#81778B]">
                 {activeModel ? `Served model: ${activeModel}` : 'No model observations yet'} · Prompt-averaged; never pooled across models
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-4">
-              <div className="flex items-center gap-3 text-[11px] text-[#A1A1B0]">
+              <div className="flex items-center gap-3 text-[11px] text-[#B0A7B8]">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-sm bg-[#8B5CF6]" aria-hidden="true" />
+                  <span className="h-2.5 w-2.5 rounded-sm bg-[#DFFF4F]" aria-hidden="true" />
                   Mention Rate
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-sm bg-[#3F3F52]" aria-hidden="true" />
+                  <span className="h-2.5 w-2.5 rounded-sm bg-[#A3339B]" aria-hidden="true" />
                   Share of Voice
                 </span>
               </div>
               <Link
                 to={`/app/${orgId}/analytics/trends`}
-                className="inline-flex items-center gap-1 text-xs font-medium text-[#A855F7] hover:text-[#C4B5FD]"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#DFFF4F] hover:underline"
               >
                 <span>Trends</span>
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -468,76 +464,96 @@ export function DashboardPage() {
           </div>
 
           {compChartData.length > 0 ? (
-            <div className="h-64 w-full">
+            <div className="h-72 w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={compChartData} barGap={6}>
-                  <CartesianGrid stroke="#262633" strokeDasharray="3 3" vertical={false} />
+                <BarChart data={compChartData} barGap={8}>
+                  <defs>
+                    <linearGradient id="geoLimeBar" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#DFFF4F" stopOpacity={1} />
+                      <stop offset="100%" stopColor="#A6CC28" stopOpacity={0.85} />
+                    </linearGradient>
+                    <linearGradient id="geoMagentaBar" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#C84BC0" stopOpacity={0.95} />
+                      <stop offset="100%" stopColor="#783A91" stopOpacity={0.78} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid stroke={CHART_GRID_STROKE} strokeDasharray="3 3" vertical={false} />
                   <XAxis
                     dataKey="name"
-                    tick={{ fill: '#A1A1B0', fontSize: 12 }}
-                    axisLine={{ stroke: '#262633' }}
+                    tick={{ fill: '#C8BDD3', fontSize: 12 }}
+                    axisLine={CHART_AXIS_LINE}
                     tickLine={false}
                   />
                   <YAxis
                     unit="%"
                     domain={[0, 100]}
-                    tick={{ fill: '#717182', fontSize: 11 }}
+                    tick={CHART_AXIS_TICK}
                     axisLine={false}
                     tickLine={false}
                   />
                   <Tooltip
-                    cursor={{ fill: 'rgba(255,255,255,0.03)' }}
-                    contentStyle={{
-                      backgroundColor: '#18181F',
-                      border: '1px solid #343446',
-                      borderRadius: '8px',
-                      fontSize: '12px',
-                      color: '#F5F5F7',
-                    }}
+                    cursor={{ fill: 'rgba(223, 255, 79, 0.04)' }}
+                    contentStyle={CHART_TOOLTIP_STYLE}
                   />
-                  <Bar dataKey="mentionRatePct" name="Mention Rate (%)" fill="#8B5CF6" radius={[4, 4, 0, 0]} maxBarSize={38} />
-                  <Bar dataKey="sovPct" name="Share of Voice (%)" fill="#3F3F52" radius={[4, 4, 0, 0]} maxBarSize={38} />
+                  <Bar
+                    dataKey="mentionRatePct"
+                    name="Mention Rate (%)"
+                    fill="url(#geoLimeBar)"
+                    radius={[6, 6, 0, 0]}
+                    maxBarSize={42}
+                  />
+                  <Bar
+                    dataKey="sovPct"
+                    name="Share of Voice (%)"
+                    fill="url(#geoMagentaBar)"
+                    radius={[6, 6, 0, 0]}
+                    maxBarSize={42}
+                  />
                 </BarChart>
               </ResponsiveContainer>
             </div>
           ) : (
-            <div className="py-12 text-center text-xs text-[#717182]">
+            <div className="glass-subtle rounded-xl py-16 text-center text-xs text-[#81778B]">
               No benchmark data yet. Launch a run or Live Check to generate observations.
             </div>
           )}
-        </div>
+        </GlassPanel>
 
-        {/* LLM Sentiment Panel */}
-        <div className="flex flex-col justify-between rounded-xl border border-[#262633] bg-[#121216] p-5 lg:col-span-4">
+        {/* Sentiment Intelligence Panel */}
+        <GlassPanel variant="elevated" className="flex flex-col justify-between p-5 sm:p-6 lg:col-span-4">
           <div>
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-[#F5F5F7]">LLM Mention Sentiment</h2>
+              <h2 className="font-display text-base font-semibold tracking-tight text-[#F5F1F7]">
+                Sentiment Intelligence
+              </h2>
               <SampleSize n={sentiment?.n ?? 0} unit="mentions" />
             </div>
-            <p className="mt-1 font-mono text-[11px] text-[#717182]">
-              {sentiment?.model ? `${sentiment.model.name} (${sentiment.model.version})` : 'No model scored'} · Mention-level (1 vote/mention)
+            <p className="mt-1 font-mono text-[11px] text-[#81778B]">
+              {sentiment?.model ? `${sentiment.model.name} (${sentiment.model.version})` : 'No model scored'} · 1 vote/mention
             </p>
 
             {sentiment?.warning && (
-              <div className="mt-3 rounded-md border border-amber-500/25 bg-amber-500/10 px-2.5 py-2 text-[11px] leading-relaxed text-amber-300">
+              <div className="mt-3 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-[11px] leading-relaxed text-amber-200">
                 {sentiment.warning}
               </div>
             )}
 
-            <div className="mt-4 space-y-3">
+            <div className="mt-5 space-y-3.5">
               {(sentiment?.distribution ?? []).map((item) => {
                 const pct = Math.round(item.share * 100);
                 return (
                   <div key={item.label}>
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-[#D4D4DE]">{item.label}</span>
-                      <span className="font-mono text-[11px] tabular-nums text-[#A1A1B0]">
+                      <span className="font-medium text-[#E5DCEB]">{item.label}</span>
+                      <span className="font-mono text-[11px] tabular-nums text-[#B0A7B8]">
                         {item.count} ({pct}%)
                       </span>
                     </div>
-                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#20202A]">
+                    <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[#100D16]/90 ring-1 ring-[rgba(230,210,245,0.08)]">
                       <div
-                        className={`h-full rounded-full ${SENTIMENT_COLORS[item.label] ?? 'bg-[#8B5CF6]'}`}
+                        className={`h-full rounded-full transition-all duration-300 ${
+                          SENTIMENT_BAR_CLASS[item.label] ?? 'bg-[#A3339B]'
+                        }`}
                         style={{ width: `${pct}%` }}
                       />
                     </div>
@@ -545,80 +561,83 @@ export function DashboardPage() {
                 );
               })}
               {(!sentiment || sentiment.n === 0) && (
-                <p className="py-6 text-xs text-[#717182]">No scored LLM benchmark mentions yet.</p>
+                <p className="py-8 text-xs text-[#81778B]">No scored LLM benchmark mentions yet.</p>
               )}
             </div>
           </div>
 
-          <div className="mt-4 border-t border-[#262633] pt-3">
+          <div className="mt-5 border-t border-[rgba(230,210,245,0.11)] pt-3.5">
             <Link
               to={`/app/${orgId}/analytics/competitors`}
-              className="inline-flex items-center gap-1 text-xs font-medium text-[#A1A1B0] hover:text-[#F5F5F7]"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#DFFF4F] hover:underline"
             >
-              <span>Compare brand &amp; aspect sentiment</span>
-              <ArrowRight className="h-3 w-3" />
+              <span>Inspect brand &amp; aspect sentiment</span>
+              <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
-        </div>
+        </GlassPanel>
       </div>
 
-      {/* Compact Brand Comparison Table */}
+      {/* Brand Comparison Matrix */}
       {activeMetrics.length > 0 && (
-        <div className="overflow-hidden rounded-xl border border-[#262633] bg-[#121216]">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#262633] px-5 py-3">
+        <GlassPanel className="overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(230,210,245,0.11)] px-5 py-4">
             <div>
-              <h2 className="text-sm font-semibold text-[#F5F5F7]">Brand Comparison Matrix</h2>
-              <p className="text-[11px] text-[#717182]">
-                Bootstrap 95% confidence intervals resampled at the prompt level.
+              <h2 className="font-display text-base font-semibold tracking-tight text-[#F5F1F7]">
+                Brand Comparison Matrix
+              </h2>
+              <p className="text-[11px] text-[#81778B]">
+                Prompt-level bootstrap 95% confidence intervals and statistical period changes.
               </p>
             </div>
             <Link
               to={`/app/${orgId}/analytics/competitors`}
-              className="text-xs font-medium text-[#A855F7] hover:text-[#C4B5FD]"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#DFFF4F] hover:underline"
             >
-              Full Competitor Breakdown →
+              <span>Full Competitor Breakdown</span>
+              <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#262633] bg-[#18181F] text-[11px] uppercase tracking-wider text-[#717182]">
+              <thead className="glass-table-head text-[11px] uppercase tracking-wider">
                 <tr>
-                  <th className="px-5 py-2.5 font-medium">Brand</th>
-                  <th className="px-4 py-2.5 font-medium">Provenance</th>
-                  <th className="px-4 py-2.5 text-right font-medium">Mention Rate (95% CI)</th>
-                  <th className="px-4 py-2.5 text-right font-medium">Share of Voice (95% CI)</th>
-                  <th className="px-4 py-2.5 text-right font-medium">Prominence</th>
-                  <th className="px-4 py-2.5 text-right font-medium">Change</th>
-                  <th className="px-5 py-2.5 text-right font-medium">Prompts / Reps</th>
+                  <th className="px-5 py-3 font-semibold">Brand</th>
+                  <th className="px-4 py-3 font-semibold">Provenance</th>
+                  <th className="px-4 py-3 text-right font-semibold">Mention Rate (95% CI)</th>
+                  <th className="px-4 py-3 text-right font-semibold">Share of Voice (95% CI)</th>
+                  <th className="px-4 py-3 text-right font-semibold">Prominence</th>
+                  <th className="px-4 py-3 text-right font-semibold">Change</th>
+                  <th className="px-5 py-3 text-right font-semibold">Prompts / Reps</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#262633]">
+              <tbody className="divide-y divide-[rgba(230,210,245,0.08)]">
                 {activeMetrics.map((m) => {
                   const rowComp =
                     m.periodComparison ??
                     extractComparison(data?.periodComparison, m.brandId, m.servedModel);
                   const rowCi = extractCiBounds(rowComp);
                   return (
-                    <tr key={`${m.brandId}-${m.servedModel}`} className="transition-colors hover:bg-[#18181F]">
-                      <td className="px-5 py-2.5">
+                    <tr key={`${m.brandId}-${m.servedModel}`} className="glass-row">
+                      <td className="px-5 py-3">
                         <div className="flex items-center gap-2">
-                          <span className="font-medium text-[#F5F5F7]">{m.brandName}</span>
+                          <span className="font-semibold text-[#F5F1F7]">{m.brandName}</span>
                           <span
-                            className={`inline-block rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                            className={`inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
                               m.kind === 'PRIMARY'
-                                ? 'border-[#8B5CF6]/35 bg-[#7C3AED]/15 text-[#C4B5FD]'
-                                : 'border-[#343446] bg-[#18181F] text-[#A1A1B0]'
+                                ? 'border-[#DFFF4F]/35 bg-[#DFFF4F]/12 text-[#DFFF4F]'
+                                : 'border-[rgba(230,210,245,0.16)] bg-[#24142C]/65 text-[#B0A7B8]'
                             }`}
                           >
                             {m.kind}
                           </span>
                         </div>
                       </td>
-                      <td className="px-4 py-2.5">
-                        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-[#A1A1B0]">
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-[#B0A7B8]">
                           <span>{m.provider ?? 'api'}</span>
                           <span>·</span>
-                          <span className="truncate max-w-[160px]" title={m.servedModel}>
+                          <span className="max-w-[160px] truncate" title={m.servedModel}>
                             {m.servedModel}
                           </span>
                           {(m.routingMismatchCount ?? 0) > 0 && (
@@ -630,26 +649,28 @@ export function DashboardPage() {
                           )}
                         </div>
                       </td>
-                      <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[#F5F5F7]">
-                        <div>{(m.mentionRate * 100).toFixed(1)}%</div>
+                      <td className="px-4 py-3 text-right font-mono tabular-nums text-[#F5F1F7]">
+                        <div className={m.kind === 'PRIMARY' ? 'font-semibold text-[#DFFF4F]' : ''}>
+                          {(m.mentionRate * 100).toFixed(1)}%
+                        </div>
                         {m.mentionRateCi && (
-                          <div className="text-[10px] text-[#717182]">
+                          <div className="text-[10px] text-[#81778B]">
                             [{(m.mentionRateCi.lower * 100).toFixed(1)}%, {(m.mentionRateCi.upper * 100).toFixed(1)}%]
                           </div>
                         )}
                       </td>
-                      <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[#A855F7]">
+                      <td className="px-4 py-3 text-right font-mono tabular-nums text-[#E0B3FF]">
                         <div>{(m.shareOfVoice * 100).toFixed(1)}%</div>
                         {m.shareOfVoiceCi && (
-                          <div className="text-[10px] text-[#717182]">
+                          <div className="text-[10px] text-[#81778B]">
                             [{(m.shareOfVoiceCi.lower * 100).toFixed(1)}%, {(m.shareOfVoiceCi.upper * 100).toFixed(1)}%]
                           </div>
                         )}
                       </td>
-                      <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[#D4D4DE]">
+                      <td className="px-4 py-3 text-right font-mono tabular-nums text-[#E5DCEB]">
                         {m.conditionalProminence.toFixed(2)}
                       </td>
-                      <td className="px-4 py-2.5 text-right">
+                      <td className="px-4 py-3 text-right">
                         {rowComp ? (
                           <ChangeStatusBadge
                             status={rowComp.status}
@@ -661,10 +682,10 @@ export function DashboardPage() {
                             exploratory={rowComp.exploratory}
                           />
                         ) : (
-                          <span className="text-[11px] text-[#717182]">—</span>
+                          <span className="text-[11px] text-[#81778B]">—</span>
                         )}
                       </td>
-                      <td className="px-5 py-2.5 text-right font-mono tabular-nums text-[#717182]">
+                      <td className="px-5 py-3 text-right font-mono tabular-nums text-[#81778B]">
                         {m.promptCount}p / {m.responseCount}r
                       </td>
                     </tr>
@@ -673,7 +694,7 @@ export function DashboardPage() {
               </tbody>
             </table>
           </div>
-        </div>
+        </GlassPanel>
       )}
     </div>
   );

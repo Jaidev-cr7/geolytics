@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import type { AuditTargetKind, RenderMode } from '@geolytics/shared';
 import { AlertTriangle, CheckCircle2, GitCompare, Globe, Layers } from 'lucide-react';
+import { GlassPanel, PageHeader } from '../components/ui/Glass';
 import {
   apiFetch,
   ApiError,
@@ -138,21 +139,18 @@ export function AuditsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#262633] pb-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-[#F5F5F7]">Website GEO Audit</h1>
-          <p className="mt-1 text-xs text-[#A1A1B0]">
-            SSRF-hardened, IP-pinned crawl of registered primary or public competitor domains with canonical, heading, JSON-LD schema, and optional JS-rendered DOM checks.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Technical & Crawlability Audits"
+        title="Website GEO Audit"
+        subtitle="SSRF-hardened, IP-pinned crawl of registered primary or public competitor domains with canonical, heading, JSON-LD schema, and optional JS-rendered DOM checks."
+      />
 
       {/* Audit Launcher Card */}
-      <div className="rounded-xl border border-[#262633] bg-[#121216] p-5 space-y-4">
+      <GlassPanel variant="elevated" className="space-y-4 p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3 text-xs">
             {/* Target Kind */}
-            <div className="inline-flex rounded-lg border border-[#262633] bg-[#09090C] p-0.5">
+            <div className="glass-subtle inline-flex rounded-xl p-1">
               {(
                 [
                   ['OWN', 'Own Brand'],
@@ -163,8 +161,10 @@ export function AuditsPage() {
                   key={kind}
                   type="button"
                   onClick={() => setTargetKind(kind)}
-                  className={`rounded-md px-3 py-1.5 font-medium transition-colors ${
-                    targetKind === kind ? 'bg-[#7C3AED] text-white' : 'text-[#A1A1B0] hover:text-[#F5F5F7]'
+                  className={`rounded-lg px-3 py-1.5 font-medium transition-all ${
+                    targetKind === kind
+                      ? 'bg-[#DFFF4F] font-semibold text-[#09080E]'
+                      : 'text-[#B0A7B8] hover:text-[#F5F1F7]'
                   }`}
                 >
                   {label}
@@ -177,7 +177,7 @@ export function AuditsPage() {
               aria-label="Target brand for audit"
               value={selectedBrandId}
               onChange={(e) => setSelectedBrandId(e.target.value)}
-              className="rounded-md border border-[#343446] bg-[#18181F] px-3 py-1.5 text-xs text-[#F5F5F7]"
+              className="glass-input rounded-xl px-3 py-1.5 text-xs text-[#F5F1F7]"
             >
               {matchingBrands.map((b) => (
                 <option key={b.id} value={b.id}>
@@ -192,7 +192,7 @@ export function AuditsPage() {
             </select>
 
             {/* Render Mode */}
-            <div className="inline-flex rounded-lg border border-[#262633] bg-[#09090C] p-0.5">
+            <div className="glass-subtle inline-flex rounded-xl p-1">
               {(
                 [
                   ['STATIC', 'Static HTML'],
@@ -203,8 +203,10 @@ export function AuditsPage() {
                   key={mode}
                   type="button"
                   onClick={() => setRenderMode(mode)}
-                  className={`rounded-md px-3 py-1.5 font-medium transition-colors ${
-                    renderMode === mode ? 'bg-[#20202A] text-[#F5F5F7]' : 'text-[#A1A1B0] hover:text-[#F5F5F7]'
+                  className={`rounded-lg px-3 py-1.5 font-medium transition-all ${
+                    renderMode === mode
+                      ? 'bg-[#51245F]/75 text-[#F5F1F7]'
+                      : 'text-[#B0A7B8] hover:text-[#F5F1F7]'
                   }`}
                 >
                   {label}
@@ -212,7 +214,7 @@ export function AuditsPage() {
               ))}
             </div>
 
-            <label className="inline-flex items-center gap-1.5 text-[#A1A1B0]">
+            <label className="inline-flex items-center gap-1.5 text-[#B0A7B8]">
               <span>Max pages</span>
               <input
                 type="number"
@@ -220,7 +222,7 @@ export function AuditsPage() {
                 max={targetKind === 'COMPETITOR' ? 15 : 25}
                 value={maxPages}
                 onChange={(e) => setMaxPages(Math.max(1, Math.min(25, Number(e.target.value) || 1)))}
-                className="w-16 rounded-md border border-[#343446] bg-[#18181F] px-2 py-1 font-mono text-xs text-[#F5F5F7]"
+                className="glass-input w-16 rounded-xl px-2 py-1 font-mono text-xs text-[#F5F1F7]"
               />
             </label>
           </div>
@@ -229,25 +231,25 @@ export function AuditsPage() {
             type="button"
             disabled={startAudit.isPending || !selectedBrandId}
             onClick={() => startAudit.mutate()}
-            className="rounded-md bg-[#7C3AED] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#6D28D9] disabled:opacity-50"
+            className="btn-lime rounded-xl px-4 py-2 text-xs disabled:opacity-50"
           >
             {startAudit.isPending ? 'Starting Audit…' : 'Start Website Audit'}
           </button>
         </div>
 
-        <div className="rounded-lg border border-[#262633] bg-[#18181F] px-3.5 py-2.5 text-[11px] text-[#A1A1B0]">
-          <strong className="text-[#D4D4DE]">Disclaimer &amp; Scope:</strong> Audit findings distinguish{' '}
-          <span className="text-sky-300">OBSERVED</span> page facts,{' '}
-          <span className="text-[#C4B5FD]">RECOMMENDATION</span> items, and{' '}
-          <span className="text-amber-300">INFERRED</span> opportunities. Competitor audits crawl public allowlisted pages only with polite delays and never send auth headers. Best-practice readiness does not guarantee inclusion in AI answers.
+        <div className="glass-subtle rounded-xl px-3.5 py-2.5 text-[11px] text-[#B0A7B8]">
+          <strong className="text-[#F5F1F7]">Disclaimer &amp; Scope:</strong> Audit findings distinguish{' '}
+          <span className="text-[#7BE3F6]">OBSERVED</span> page facts,{' '}
+          <span className="text-[#E0B3FF]">RECOMMENDATION</span> items, and{' '}
+          <span className="text-amber-200">INFERRED</span> opportunities. Competitor audits crawl public allowlisted pages only with polite delays and never send auth headers. Best-practice readiness does not guarantee inclusion in AI answers.
         </div>
 
         {startError && (
-          <div role="alert" className="rounded-md border border-[#F43F5E]/30 bg-[#F43F5E]/10 px-3 py-2 text-xs text-[#FB7185]">
+          <div role="alert" className="rounded-xl border border-[#FF6B81]/35 bg-[#FF6B81]/12 px-3 py-2 text-xs text-[#FF8FA0]">
             {startError}
           </div>
         )}
-      </div>
+      </GlassPanel>
 
       {/* Recent Audits List */}
       <div className="rounded-xl border border-[#262633] bg-[#121216] overflow-hidden">

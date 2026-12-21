@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Play, RotateCcw } from 'lucide-react';
 import { EvidenceBadge, ModelRoutingBadge } from '../components/EvidenceBadge';
+import { PageHeader } from '../components/ui/Glass';
 import { apiFetch, ApiError, resumeRunBatch } from '../lib/api';
 
 interface RunBatchCounts {
@@ -152,22 +153,21 @@ export function RunsListPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#262633] pb-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-[#F5F5F7]">Benchmark Runs</h1>
-          <p className="mt-1 text-xs text-[#A1A1B0]">
-            Multi-repetition LLM executions (uncached) and independent web searches execute and fail independently. Measured via provider API; not consumer AI apps.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setShowLauncher((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-md bg-[#7C3AED] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#6D28D9]"
-        >
-          <Play className="h-3.5 w-3.5" />
-          <span>{showLauncher ? 'Close Run Launcher' : 'New Benchmark Run'}</span>
-        </button>
-      </div>
+      <PageHeader
+        eyebrow="Repeated Execution Engine"
+        title="Benchmark Runs"
+        subtitle="Multi-repetition LLM executions (uncached) and independent web searches execute and fail independently. Measured via provider API; not consumer AI apps."
+        actions={
+          <button
+            type="button"
+            onClick={() => setShowLauncher((v) => !v)}
+            className="btn-lime inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs"
+          >
+            <Play className="h-3.5 w-3.5" />
+            <span>{showLauncher ? 'Close Run Launcher' : 'New Benchmark Run'}</span>
+          </button>
+        }
+      />
 
       {resumeNotice && (
         <div role="status" className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-300">

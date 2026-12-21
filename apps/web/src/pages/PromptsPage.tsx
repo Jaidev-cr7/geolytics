@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
 import { BookmarkPlus, ChevronLeft, ChevronRight, Play, Radar, Search } from 'lucide-react';
+import { GlassPanel, LoadingSkeleton, PageHeader } from '../components/ui/Glass';
 import { apiFetch, ApiError } from '../lib/api';
 
 interface PromptItem {
@@ -73,7 +74,7 @@ export function PromptsPage() {
         body: JSON.stringify({
           promptIds: selectedIds,
           modelIds,
-          repetitions: 1,
+          repetitions: 3,
           includeSearch,
         }),
       });
@@ -110,22 +111,20 @@ export function PromptsPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#262633] pb-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-[#F5F5F7]">Research Prompts</h1>
-          <p className="mt-1 text-xs text-[#A1A1B0]">
-            Ask natural buyer questions, save them with automatic ML intent classification, or launch an immediate Live Check.
-          </p>
-        </div>
-        <div className="flex items-center gap-2 font-mono text-xs tabular-nums text-[#A1A1B0]">
-          <span>{prompts.length} saved prompts</span>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Monitoring Library"
+        title="Research Prompts"
+        subtitle="Track natural buyer questions, save them with automatic ML intent classification, or launch repeated benchmark batches and live checks."
+        actions={
+          <span className="glass-subtle rounded-full px-3.5 py-1.5 font-mono text-xs tabular-nums text-[#E5DCEB]">
+            {prompts.length} monitored prompts
+          </span>
+        }
+      />
 
-      {/* Conversational Natural-Language Composer */}
-      <div className="rounded-xl border border-[#262633] bg-[#121216] p-5">
-        <label htmlFor="prompt-composer" className="block text-xs font-medium text-[#D4D4DE]">
+      {/* Elevated Natural-Language Composer */}
+      <GlassPanel variant="elevated" className="p-5 sm:p-6">
+        <label htmlFor="prompt-composer" className="block text-xs font-semibold uppercase tracking-[0.09em] text-[#E5DCEB]">
           What would your customers ask an AI assistant?
         </label>
         <textarea
@@ -135,18 +134,18 @@ export function PromptsPage() {
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
           placeholder="Example: Which Indian payment gateway has the lowest failure rate for international SaaS cards and UPI subscriptions?"
-          className="mt-2 w-full resize-none rounded-lg border border-[#343446] bg-[#18181F] px-3.5 py-2.5 text-sm text-[#F5F5F7] placeholder:text-[#717182]"
+          className="glass-input mt-2.5 w-full resize-none rounded-2xl px-4 py-3 text-sm text-[#F5F1F7] placeholder:text-[#81778B]"
         />
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <span className="text-[11px] text-[#717182]">
+        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3">
+          <span className="text-[11px] text-[#81778B]">
             Intent is automatically categorized on save using the GEOlytics ML classifier.
           </span>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               disabled={savePrompt.isPending || question.trim().length < 5}
               onClick={() => savePrompt.mutate()}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#343446] bg-[#18181F] px-3.5 py-2 text-xs font-medium text-[#F5F5F7] transition-colors hover:bg-[#20202A] disabled:opacity-40"
+              className="btn-glass inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold disabled:opacity-40"
             >
               <BookmarkPlus className="h-3.5 w-3.5" />
               <span>{savePrompt.isPending ? 'Saving…' : 'Save Prompt'}</span>
@@ -155,31 +154,31 @@ export function PromptsPage() {
               type="button"
               disabled={question.trim().length < 5}
               onClick={() => navigate(`/app/${orgId}/live-check?q=${encodeURIComponent(question.trim())}`)}
-              className="inline-flex items-center gap-1.5 rounded-md bg-[#7C3AED] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#6D28D9] disabled:opacity-40"
+              className="btn-lime inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs disabled:opacity-40"
             >
               <Radar className="h-3.5 w-3.5" />
               <span>Run Live Check</span>
             </button>
           </div>
         </div>
-      </div>
+      </GlassPanel>
 
       {error && (
-        <div role="alert" className="rounded-md border border-[#F43F5E]/30 bg-[#F43F5E]/10 px-3.5 py-2.5 text-xs text-[#FB7185]">
+        <div role="alert" className="rounded-xl border border-[#FF6B81]/35 bg-[#FF6B81]/12 px-4 py-3 text-xs text-[#FF8FA0]">
           {error}
         </div>
       )}
       {statusMessage && (
-        <div role="status" className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-300">
+        <div role="status" className="rounded-xl border border-[#C8F560]/35 bg-[#C8F560]/12 px-4 py-3 text-xs text-[#D9FA84]">
           {statusMessage}
         </div>
       )}
 
-      {/* Filter & Batch Action Bar */}
+      {/* Search, Intent Filter Pills & Batch Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-1 flex-wrap items-center gap-2">
-          <div className="relative min-w-[220px] flex-1 max-w-sm">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#717182]" />
+        <div className="flex flex-1 flex-wrap items-center gap-2.5">
+          <div className="relative min-w-[220px] max-w-sm flex-1">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#81778B]" />
             <input
               id="prompts-search"
               name="promptsSearch"
@@ -191,11 +190,11 @@ export function PromptsPage() {
                 setPage(1);
               }}
               placeholder="Search saved prompts…"
-              className="w-full rounded-md border border-[#262633] bg-[#121216] py-1.5 pl-8 pr-3 text-xs text-[#F5F5F7]"
+              className="glass-input w-full rounded-xl py-2 pl-9 pr-3 text-xs text-[#F5F1F7]"
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1.5">
             {availableIntents.map((intent) => (
               <button
                 key={intent}
@@ -204,10 +203,10 @@ export function PromptsPage() {
                   setIntentFilter(intent);
                   setPage(1);
                 }}
-                className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                className={`rounded-full border px-3 py-1 text-[11px] font-medium transition-all ${
                   intentFilter === intent
-                    ? 'border-[#8B5CF6]/40 bg-[#7C3AED]/15 text-[#C4B5FD]'
-                    : 'border-[#262633] bg-[#121216] text-[#A1A1B0] hover:bg-[#18181F]'
+                    ? 'border-[#DFFF4F]/45 bg-[#DFFF4F]/14 text-[#DFFF4F]'
+                    : 'border-[rgba(230,210,245,0.13)] bg-[#1B1422]/65 text-[#B0A7B8] hover:border-[rgba(230,210,245,0.24)] hover:text-[#F5F1F7]'
                 }`}
               >
                 {intent === 'ALL' ? 'All intents' : intent.replace(/_/g, ' ')}
@@ -217,62 +216,63 @@ export function PromptsPage() {
         </div>
 
         {selectedIds.length > 0 && (
-          <div className="flex items-center gap-3 rounded-lg border border-[#8B5CF6]/35 bg-[#18181F] px-3 py-1.5">
-            <label className="inline-flex items-center gap-1.5 text-xs text-[#D4D4DE]">
+          <GlassPanel variant="elevated" className="flex items-center gap-3 border-[#DFFF4F]/30 px-3.5 py-2">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-[#E5DCEB]">
               <input
                 type="checkbox"
                 checked={includeSearch}
                 onChange={(e) => setIncludeSearch(e.target.checked)}
-                className="accent-[#7C3AED]"
+                className="accent-[#DFFF4F]"
               />
-              <span>+ Tavily</span>
+              <span>+ Web Search</span>
             </label>
             <button
               type="button"
               disabled={triggerBatchRun.isPending}
               onClick={() => triggerBatchRun.mutate()}
-              className="inline-flex items-center gap-1.5 rounded-md bg-[#7C3AED] px-3 py-1 text-xs font-semibold text-white hover:bg-[#6D28D9] disabled:opacity-50"
+              className="btn-lime inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs disabled:opacity-50"
             >
               <Play className="h-3 w-3" />
               <span>Run Batch ({selectedIds.length})</span>
             </button>
-          </div>
+          </GlassPanel>
         )}
       </div>
 
-      {/* Research Cards List */}
+      {/* Research Question Cards */}
       {isLoading ? (
-        <div className="py-10 text-xs text-[#717182]">Loading research prompts…</div>
+        <LoadingSkeleton rows={3} />
       ) : (
-        <div className="space-y-2.5">
+        <div className="space-y-3">
           {pageItems.map((p) => {
             const checked = selectedIds.includes(p.id);
             return (
               <article
                 key={p.id}
-                className={`flex flex-wrap items-start justify-between gap-4 rounded-xl border p-4 transition-colors ${
+                className={`glass-interactive flex flex-wrap items-start justify-between gap-4 rounded-2xl border p-4 sm:p-5 ${
                   checked
-                    ? 'border-[#8B5CF6]/50 bg-[#18181F]'
-                    : 'border-[#262633] bg-[#121216] hover:border-[#343446]'
+                    ? 'glass-elevated border-[#DFFF4F]/45'
+                    : 'glass-panel border-[rgba(230,210,245,0.12)]'
                 }`}
               >
-                <div className="flex min-w-0 flex-1 items-start gap-3">
+                <div className="flex min-w-0 flex-1 items-start gap-3.5">
                   <input
                     type="checkbox"
                     aria-label={`Select prompt: ${p.text}`}
                     checked={checked}
                     onChange={() => togglePrompt(p.id)}
-                    className="mt-1 h-4 w-4 shrink-0 rounded accent-[#7C3AED]"
+                    className="mt-1 h-4 w-4 shrink-0 cursor-pointer rounded accent-[#DFFF4F]"
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium leading-snug text-[#F5F5F7]">{p.text}</p>
-                    <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-[#717182]">
-                      <span className="rounded border border-[#262633] bg-[#18181F] px-2 py-0.5 font-medium text-[#A1A1B0]">
+                    <p className="text-sm font-medium leading-relaxed text-[#F5F1F7]">{p.text}</p>
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] text-[#81778B]">
+                      <span className="rounded-full border border-[#A3339B]/35 bg-[#51245F]/35 px-2.5 py-0.5 font-medium text-[#E0B3FF]">
                         {(p.intent ?? 'UNCATEGORIZED').replace(/_/g, ' ')}
                       </span>
-                      <span className="font-mono tabular-nums">{p.country}</span>
-                      <span>·</span>
-                      <span className="font-mono tabular-nums text-[#A1A1B0]">
+                      <span className="rounded-full border border-[rgba(230,210,245,0.12)] bg-[#140E1C]/70 px-2 py-0.5 font-mono tabular-nums text-[#B0A7B8]">
+                        {p.country}
+                      </span>
+                      <span className="font-mono tabular-nums text-[#B0A7B8]">
                         {p._count.aiResponses} LLM · {p._count.searchRuns} Web
                       </span>
                     </div>
@@ -286,9 +286,9 @@ export function PromptsPage() {
                       `/app/${orgId}/live-check?promptId=${encodeURIComponent(p.id)}&q=${encodeURIComponent(p.text)}`,
                     )
                   }
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[#343446] bg-[#18181F] px-3 py-1.5 text-xs font-medium text-[#F5F5F7] transition-colors hover:border-[#8B5CF6]/50 hover:bg-[#20202A]"
+                  className="btn-glass inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium hover:border-[#DFFF4F]/45 hover:text-[#DFFF4F]"
                 >
-                  <Radar className="h-3.5 w-3.5 text-[#8B5CF6]" />
+                  <Radar className="h-3.5 w-3.5 text-[#DFFF4F]" />
                   <span>Live Check</span>
                 </button>
               </article>
@@ -296,16 +296,16 @@ export function PromptsPage() {
           })}
 
           {pageItems.length === 0 && (
-            <div className="rounded-xl border border-[#262633] bg-[#121216] p-8 text-center text-xs text-[#717182]">
+            <GlassPanel className="p-10 text-center text-xs text-[#81778B]">
               No prompts match the current filter. Ask a question above to add one.
-            </div>
+            </GlassPanel>
           )}
         </div>
       )}
 
       {/* Pagination */}
       {filtered.length > PAGE_SIZE && (
-        <div className="flex items-center justify-between border-t border-[#262633] pt-4 text-xs text-[#A1A1B0]">
+        <div className="flex items-center justify-between border-t border-[rgba(230,210,245,0.11)] pt-4 text-xs text-[#B0A7B8]">
           <span className="font-mono tabular-nums">
             Showing {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, filtered.length)} of{' '}
             {filtered.length}
@@ -315,7 +315,7 @@ export function PromptsPage() {
               type="button"
               disabled={safePage <= 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="inline-flex items-center gap-1 rounded-md border border-[#262633] bg-[#121216] px-2.5 py-1.5 hover:bg-[#18181F] disabled:opacity-40"
+              className="btn-glass inline-flex items-center gap-1 rounded-xl px-3 py-1.5 disabled:opacity-40"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
               <span>Previous</span>
@@ -327,7 +327,7 @@ export function PromptsPage() {
               type="button"
               disabled={safePage >= totalPages}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              className="inline-flex items-center gap-1 rounded-md border border-[#262633] bg-[#121216] px-2.5 py-1.5 hover:bg-[#18181F] disabled:opacity-40"
+              className="btn-glass inline-flex items-center gap-1 rounded-xl px-3 py-1.5 disabled:opacity-40"
             >
               <span>Next</span>
               <ChevronRight className="h-3.5 w-3.5" />

@@ -79,9 +79,15 @@ test-results/
 *.md
 !/README.md
 
-# Logs, temp & OS files
+# Logs, temp, QA screenshots & OS files
 *.log
 npm-debug.log*
+qa_*.png
+.vite/
+.cache/
+.turbo/
+*.bak
+*.swp
 tmp/
 temp/
 .tmp/

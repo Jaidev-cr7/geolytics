@@ -1,6 +1,6 @@
 # GEOlytics — Provider Integration & Resilience Design
 
-This document specifies GEOlytics' multi-provider adapter architecture, direct Google Gemini / Gemma integration (`gemma-4-26b-a4b-it`), search-grounding capability probe design, and distributed reliability/budget/BYOK controls.
+This document specifies GEOlytics' multi-provider adapter architecture, direct Google Gemini API integration (`gemini-3.5-flash-lite` primary, `gemini-3.1-flash-lite` secondary), self-hosted SearXNG independent web search, search-grounding capability probe design, and distributed reliability/budget/BYOK controls.
 
 ---
 
@@ -40,8 +40,8 @@ Key design properties:
 - **Full Provenance in `LlmResult`:** Every call returns `provider`, `apiVersion`, `requestedModel`, `servedModel`, `modelRouting`, `usage` (`promptTokens`, `completionTokens`, `totalTokens`, `costUsd`), `providerCitations` (tagged `PROVIDER_CITATION` or `SEARCH_GROUNDING`), `groundingMetadata`, `requestedAt`, `respondedAt`, `latencyMs`, `providerRequestId`, `effectiveParams`, and raw provider JSON.
 - **BYOK Injection (`req.apiKey`):** Both `LlmRequest` and `SearchRequest` accept an optional decrypted `apiKey` and `credentialSource: 'platform' | 'byok'`, allowing adapters to remain stateless while executing either platform-billed or organization-BYOK calls.
 - **Factory Resolution (`apps/api/src/modules/providers/budget.ts`):**
-  - `getLlmProvider(providerKey, mode)` routes `'gemini'` (default) → `GeminiProvider`, `'openrouter'` → `OpenRouterProvider`, and `PROVIDER_MODE=fixture` → `FixtureLlmProvider`.
-  - `getSearchProvider(providerKey, mode)` routes `'tavily'` → `TavilyProvider`, and `PROVIDER_MODE=fixture` → `FixtureSearchProvider`.
+  - `getLlmProvider(providerKey, mode)` routes `'gemini'` (default) → `GeminiProvider`, `'openrouter'` (legacy/optional) → `OpenRouterProvider`, and `PROVIDER_MODE=fixture` → `FixtureLlmProvider`.
+  - `getSearchProvider(providerKey, mode)` routes `'searxng'` (default) → `SearxngProvider`, `'tavily'` (legacy/optional, not used for new default runs) → `TavilyProvider`, and `PROVIDER_MODE=fixture` → `FixtureSearchProvider`.
 
 ### 1.2 Requested vs. Served Model Routing Taxonomy
 
@@ -56,13 +56,18 @@ Proxy routers and versioned aliases can serve a different model identifier than 
 
 ---
 
-## 2. Direct Google Gemini / Gemma Integration (`gemma-4-26b-a4b-it`)
+## 2. Direct Google Gemini API Integration (`gemini-3.5-flash-lite` & `gemini-3.1-flash-lite`)
 
-### 2.1 SDK & Provider Configuration
+### 2.1 Live Benchmark Selection & SDK Configuration
 
 Implemented in `apps/api/src/modules/providers/gemini.ts` using the official **`@google/genai`** SDK (`^3.12.0`):
 
-- **Default Benchmark Provider:** `DEFAULT_LLM_PROVIDER=gemini` with default model `GEMINI_MODEL=gemma-4-26b-a4b-it` (overridable via `GEMINI_BENCHMARK_MODELS` and `GEMINI_GENERATION_MODEL`).
+- **Default Zero-Cost Benchmark Models (Live-Verified `2026-12-21`):**
+  - **Primary:** `GEMINI_MODEL=gemini-3.5-flash-lite` (100% pass rate 6/6, exact `MATCH` routing, ~3.5–4.4s avg latency, 0 `429`/`503` errors).
+  - **Secondary (explicitly selectable):** `gemini-3.1-flash-lite` via `GEMINI_BENCHMARK_MODELS=gemini-3.5-flash-lite,gemini-3.1-flash-lite` (100% pass rate 6/6, exact `MATCH` routing, ~3.0s avg latency, 0 `429`/`503` errors).
+  - **Thinking & Output Budget:** `GEMINI_THINKING_LEVEL=minimal` and `DEFAULT_BENCHMARK_MAX_TOKENS=1200` prevent hidden thinking tokens from truncating comparative answers (verified live on both Flash-Lite models with 0 thinking tokens and `finishReason: STOP`).
+  - **No Silent Mid-Run Model Switching:** Each `ProviderRun` stays strictly pinned to its requested `llmModelId`. If a model rejects `thinkingConfig`, `GeminiProvider` retries the **exact same model** without `thinkingConfig`; it never substitutes another model within a benchmark run.
+- **Why `gemma-4-26b-a4b-it`, `gemma-4-31b-it`, and `gemini-3.8-flash` were NOT selected as defaults:** Live benchmarking showed 50%–100% `503`/`504` high-demand failures and ~18–20s latencies (with default Gemma 4 burning ~701/900 output tokens on hidden thoughts). Historical rows remain preserved in PostgreSQL (`llm_models.enabled = false` when omitted from `GEMINI_BENCHMARK_MODELS`).
 - **Explicit Retry Ownership:** The SDK client is instantiated with `httpOptions: { timeout: timeoutMs, retryOptions: { attempts: 1 } }`, disabling hidden SDK retries so BullMQ, atomic budget reservations, and the distributed circuit breaker control every upstream attempt explicitly.
 - **Gemma `systemInstruction` Compatibility Fallback:** Some Gemma variants on Google AI Studio reject `config.systemInstruction` (`developer instruction is not enabled`). `GeminiProvider.generate()` attempts standard `systemInstruction` first; only on that specific rejection does it retry strictly on the **exact same model** by prefixing the system instruction onto the first user turn, recording `effectiveParams.systemPromptPlacement = 'user_prefix' | 'system_instruction'`. It never substitutes another model.
 - **Token Usage Accounting (Thinking Tokens):** Gemma 4 can emit thinking tokens (`usageMetadata.thoughtsTokenCount`) alongside candidate output tokens (`candidatesTokenCount`); `GeminiProvider` sums `candidatesTokenCount + thoughtsTokenCount` (falling back to `totalTokenCount - promptTokens` when both are 0 and `totalTokenCount > promptTokens`) so completion usage is not under-reported.
@@ -73,14 +78,20 @@ Implemented in `apps/api/src/modules/providers/gemini.ts` using the official **`
 
 ---
 
-## 3. Google Search Grounding vs. Independent Web Search (Tavily)
+## 3. Independent Web Search (Self-Hosted SearXNG) vs. Google Search Grounding
 
 ### 3.1 Architectural Separation
 
 GEOlytics draws a hard boundary between:
-1. **Ungrounded LLM Benchmark Answers (`LLM_BENCHMARK`):** Model parametric output with `useGrounding: false`.
-2. **Search-Grounded Evidence (`SEARCH_GROUNDING`):** `groundingMetadata.groundingChunks` and `webSearchQueries` returned when a model explicitly supports `tools: [{ googleSearch: {} }]` and `useGrounding: true` is enabled.
-3. **Independent Web Search (`WEB_SEARCH`):** Ranked documents retrieved independently via Tavily (`TavilyProvider`, `SearchRun` / `SearchResult` / `WebSource`), analyzed for `BrandMention(sourceType = 'SEARCH_RESULT')` and sentiment without touching LLM quota.
+1. **Ungrounded LLM Benchmark Answers (`LLM_BENCHMARK`):** Model parametric output with `useGrounding: false` via direct Google Gemini API.
+2. **Search-Grounded Evidence (`SEARCH_GROUNDING`):** `groundingMetadata.groundingChunks` and `webSearchQueries` — live-tested across `gemini-2.5-flash`, `gemini-3.5-flash-lite`, `gemini-3.5-flash`, `gemini-3.1-flash-lite`, and `gemini-3.8-flash` on the free tier, all returning `429 QUOTA_EXHAUSTED` (requires billing-linked tier). Kept disabled (`GEMINI_GROUNDING_ENABLED=false`) on free-tier deployments.
+3. **Independent Web Search (`WEB_SEARCH` — Self-Hosted SearXNG Default):** Ranked documents retrieved independently via `SearxngProvider` (`apps/api/src/modules/providers/searxng.ts`) against the internal-only Docker service (`http://searxng:8080`), analyzed for `BrandMention(sourceType = 'SEARCH_RESULT')` and sentiment without touching LLM quota. Historical Tavily `SearchRun` / `SearchResult` / `UsageRecord` rows and `TavilyProvider` remain preserved for provenance, while Tavily is no longer used for new default searches.
+
+### 3.2 Self-Hosted SearXNG Design & Operational Guardrails
+
+- **Network Isolation:** Runs as `searxng` (`searxng/searxng:latest`) on Docker's `internal` bridge network with **no published host ports** (inaccessible from the public internet) while retaining outbound NAT internet access for querying public search engines.
+- **JSON Output & Deduplication:** `infra/searxng/settings.yml` enables `formats: [html, json]`. `SearxngProvider` validates `http(s)` URLs, deduplicates normalized URLs (recording `duplicateUrlsDropped`), and stores `enginesUsed`, `unresponsiveEngines`, and per-query diagnostics inside `SearchRun.rawResponse`.
+- **Polite Pacing & Caching (No Anti-Bot / CAPTCHA Bypass):** BullMQ `WEB_SEARCH` worker runs at **`concurrency: 1`** with `SEARXNG_MIN_DELAY_MS=1500` cross-worker pacing (via Redis timestamp), `SEARXNG_CACHE_TTL_SECONDS=86400` (24-hour Redis caching, bypassed only when `repetitionIndex > 0` or `bypassCache: true`), daily pacing budget (`SEARXNG_DAILY_REQUEST_LIMIT=250`), and distributed circuit breaker protection. If upstream engines return CAPTCHAs or rate limits (`unresponsive_engines` with 0 results), `SearxngProvider` surfaces a retryable `RATE_LIMITED` error rather than attempting to bypass upstream restrictions.
 
 ### 3.2 Explicit Capability Probe Architecture & Live Probe Verification (`2026-12-20`)
 

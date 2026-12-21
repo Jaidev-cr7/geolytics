@@ -2,7 +2,7 @@
 
 GEOlytics is a full-stack, multi-tenant **Generative Engine Optimization (GEO)** intelligence platform with a dedicated Python FastAPI ML service and a reproducible Google Colab DistilBERT fine-tuning pipeline.
 
-It helps teams measure how their brand and competitors appear in **controlled LLM benchmark runs** (via OpenRouter) and **independent web-search evidence** (via Tavily), run aspect-based entity sentiment analysis, track historical visibility trends, surface explainable GEO opportunities, generate evidence-backed content briefs, and run SSRF-guarded website GEO audits.
+It helps teams measure how their brand and competitors appear in **controlled LLM benchmark runs** (via direct Google Gemini API — `gemini-3.5-flash-lite` primary, `gemini-3.1-flash-lite` secondary) and **independent web-search evidence** (via self-hosted **SearXNG** on the internal Docker network; historical OpenRouter and Tavily records are preserved), run aspect-based entity sentiment analysis, track historical visibility trends with bootstrap confidence intervals, surface explainable GEO opportunities, generate evidence-backed content briefs, and run IP-pinned SSRF-guarded website GEO audits.
 
 > **Measurement Framing:** GEOlytics strictly separates controlled LLM benchmark observations (`LLM_BENCHMARK`), provider-returned citations (`PROVIDER_CITATION`), unverified URLs stated in model text (`MODEL_STATED_URL`), and independent web-search results (`WEB_SEARCH`). It does **not** claim to measure consumer ChatGPT, Perplexity, Gemini, or Google AI Overview rankings, and it does not interpret prompt execution counts as consumer search volume.
 
@@ -12,7 +12,7 @@ It helps teams measure how their brand and competitors appear in **controlled LL
 
 1. **Multi-Tenant Authentication & RBAC:** Session-cookie + CSRF-protected authentication, organization workspaces, member roles (`ADMIN`, `ANALYST`, `VIEWER`), platform-admin model promotion controls, and audit logging.
 2. **Brand & Competitor Configuration:** Register a primary brand and competitors with official URLs, product descriptions, and alias rules (exact, case-sensitive, ambiguous + context keywords).
-3. **Benchmark Prompt Library & Execution:** Create and organize prompts by topic and intent, run controlled batches via OpenRouter (with daily budget & RPM enforcement) and/or independent Tavily web searches (including Tavily-only batches without consuming OpenRouter quota).
+3. **Benchmark Prompt Library & Execution:** Create and organize prompts by topic and intent, run controlled repeated batches (default 3–5 reps, minimal thinking, 1,200-token limit) via direct Google Gemini API (`gemini-3.5-flash-lite` primary, `gemini-3.1-flash-lite` secondary, strict requested-vs-served model routing without silent mid-run model switching) and/or independent self-hosted **SearXNG** web searches (concurrency 1, 1.5s polite pacing, 24h Redis caching, unresponsive-engine monitoring).
 4. **Entity Extraction & Aspect-Based Sentiment Analysis:**
    - Longest-match exact/alias/fuzzy entity extraction with disambiguation.
    - Multi-aspect detection (`PRICING`, `SUPPORT`, `EASE_OF_USE`, `FEATURES`, `PERFORMANCE`, `SECURITY_PRIVACY`, `INTEGRATIONS`, `RELIABILITY`, `GENERAL`).
@@ -32,7 +32,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for detailed architecture, data
 
 1. **React Frontend (`apps/web`) → Nginx → Express API (`apps/api`):** The browser loads the React SPA served by Nginx on port `8080`, which reverse-proxies `/api/v1/*` requests to the Express API over the internal Docker network with session-cookie and CSRF authentication.
 2. **Express API (`apps/api`) → PostgreSQL & Redis:** The API handles tenant-scoped CRUD, auth/RBAC, analytics queries, and enqueues asynchronous jobs (LLM benchmarks, Tavily searches, mention analysis, opportunity detection, website audits) onto BullMQ queues backed by Redis.
-3. **BullMQ Worker (`apps/api`) → External Providers & FastAPI ML Service (`ml-service`):** The worker executes queued OpenRouter and Tavily calls with budget/rate controls, persists raw observations to PostgreSQL, and calls the internal FastAPI ML service (`http://ml-service:8000` with `X-Internal-Token`) for entity extraction, aspect detection, embeddings, and 4-class sentiment inference using the active model.
+3. **BullMQ Worker (`apps/api`) → External Providers, Internal SearXNG & FastAPI ML Service (`ml-service`):** The worker executes queued Google Gemini API benchmark calls (with atomic Redis Lua budgets, distributed circuit breakers, and `Retry-After` backoff) and self-hosted SearXNG web searches (`http://searxng:8080`, concurrency 1, 1.5s pacing, 24h Redis cache), persists raw observations to PostgreSQL, and calls the internal FastAPI ML service (`http://ml-service:8000` with `X-Internal-Token`) for entity extraction, aspect detection, embeddings, and 4-class sentiment inference using the active model.
 4. **FastAPI ML Service (`ml-service`) → Persistent `ml_artifacts` Volume:** Runs CPU-only PyTorch/Transformers inference inside the internal Docker network, loads staged Safetensors checkpoints from `/artifacts/sentiment/`, persists the active model pointer in `/artifacts/sentiment/active_model.json`, and retains `distilbert-baseline (baseline-v1)` as a built-in fallback.
 
 | Layer | Stack | Role |
@@ -43,7 +43,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for detailed architecture, data
 | **Database** | PostgreSQL 16 + `pgvector` | Normalized multi-tenant schema, mentions, citations, web sources, sentiment predictions, model versions, audit logs |
 | **ML Service (`ml-service`)** | Python 3.11, FastAPI, Uvicorn, PyTorch (CPU), Hugging Face Transformers, Safetensors | Internal-network NLP service (`/v1/entities/extract`, `/v1/aspects/detect`, `/v1/sentiment/predict`, `/v1/embeddings`, `/v1/models/activate`) |
 | **ML Training (`ml-training`)** | Python, PyTorch, Hugging Face Transformers, scikit-learn, Jupyter | Colab GPU DistilBERT fine-tuning, grouped stratified splitting, temperature scaling, evaluation & safetensors export |
-| **External Providers** | OpenRouter API, Tavily Search API | Controlled LLM benchmarks & independent web search (offline `fixture` mode supported by default) |
+| **External & Search Providers** | Google Gemini API (`gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`), Self-Hosted SearXNG (`searxng/searxng:latest`, internal-only Docker) | Zero-cost controlled LLM benchmarks & independent web search (offline `fixture` mode supported; legacy OpenRouter & Tavily adapters/data preserved) |
 
 ### Repository Layout
 
@@ -84,13 +84,18 @@ cp .env.example .env
 ```
 
 - **Offline fixture mode (default, zero API keys required):** Leave `PROVIDER_MODE=fixture`.
-- **Live mode (OpenRouter + Tavily):** Edit `.env` and set:
+- **Live zero-cost mode (Google Gemini API + Self-Hosted SearXNG):** Edit `.env` and set:
   - `PROVIDER_MODE=live`
-  - `OPENROUTER_API_KEY=<your-openrouter-key>`
-  - `TAVILY_API_KEY=<your-tavily-key>`
-  - `OPENROUTER_BENCHMARK_MODELS=<model-id>` (e.g. `google/gemma-4-26b-a4b-it:free` or `meta-llama/llama-3.3-70b-instruct:free`)
-  - Strong random values for `SESSION_SECRET`, `MASTER_ENCRYPTION_KEY` (64 hex chars: `openssl rand -hex 32`), `ML_SERVICE_TOKEN`, `POSTGRES_PASSWORD`, and `REDIS_PASSWORD`.
-  - `PLATFORM_ADMIN_EMAILS=<your-admin-email>` (required to activate custom ML models).
+  - `DEFAULT_LLM_PROVIDER=gemini`
+  - `DEFAULT_SEARCH_PROVIDER=searxng`
+  - `GEMINI_API_KEY=<your-google-ai-studio-key>`
+  - `GEMINI_MODEL=gemini-3.5-flash-lite`
+  - `GEMINI_BENCHMARK_MODELS=gemini-3.5-flash-lite,gemini-3.1-flash-lite`
+  - `GEMINI_THINKING_LEVEL=minimal`
+  - `DEFAULT_BENCHMARK_MAX_TOKENS=1200`
+  - Strong random values for `SESSION_SECRET`, `MASTER_ENCRYPTION_KEY` (64 hex chars: `openssl rand -hex 32`), `ML_SERVICE_TOKEN`, `POSTGRES_PASSWORD`, and `REDIS_PASSWORD` (enforced on startup when `NODE_ENV=production`).
+  - `PLATFORM_ADMIN_EMAILS=<your-admin-email>` (required to manage platform quotas and evaluate/activate ML models).
+  - SearXNG starts automatically inside Docker (`http://searxng:8080`, no public ports exposed) with zero API keys required.
 
 > Never commit `.env`, API keys, database dumps, or local model weights to Git.
 

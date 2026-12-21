@@ -128,6 +128,8 @@ interface PlatformProviderStatus {
   defaultProvider?: string;
   zeroCostDefault?: boolean;
   geminiConfigured?: boolean;
+  defaultSearchProvider?: string;
+  searxngConfigured?: boolean;
   openrouterConfigured?: boolean;
   tavilyConfigured?: boolean;
   providers?: {
@@ -136,7 +138,14 @@ interface PlatformProviderStatus {
       byokConfigured: boolean;
       defaultModel: string;
       benchmarkModels?: string[];
+      thinkingLevel?: string;
       groundingEnabled?: boolean;
+    };
+    searxng?: {
+      configured?: boolean;
+      baseUrl?: string;
+      cacheTtlSeconds?: number;
+      minDelayMs?: number;
     };
     openrouter?: {
       platformKeyConfigured: boolean;
@@ -156,6 +165,11 @@ interface PlatformProviderStatus {
       remainingToday?: number;
       benchmarkLimit?: number;
       groundingLimit?: number;
+    };
+    searxng?: {
+      dailyLimit: number;
+      usedToday: number;
+      remainingToday: number;
     };
     openrouter?: {
       dailyLimit: number;
@@ -177,6 +191,7 @@ interface PlatformProviderStatus {
 interface UsageResponse {
   summary: {
     geminiRequests?: number;
+    searxngRequests?: number;
     openrouterRequests?: number;
     tavilyCredits?: number;
     totalTokens?: number;
@@ -202,7 +217,7 @@ export function ProvidersSettingsPage() {
   const [budgetLimit, setBudgetLimit] = useState<number>(200);
   const [budgetMessage, setBudgetMessage] = useState<string | null>(null);
 
-  const [probeModel, setProbeModel] = useState('gemma-4-26b-a4b-it');
+  const [probeModel, setProbeModel] = useState('gemini-3.5-flash-lite');
   const [probeResult, setProbeResult] = useState<GeminiProbeResult | null>(null);
   const [probeError, setProbeError] = useState<string | null>(null);
 
@@ -308,7 +323,9 @@ export function ProvidersSettingsPage() {
           AI Providers &amp; BYOK Credentials
         </h1>
         <p className="mt-1 text-xs text-[#A1A1B0]">
-          Google Gemini / Gemma (<span className="font-mono text-[#C4B5FD]">gemma-4-26b-a4b-it</span>) is the default benchmark answer provider alongside optional OpenRouter and Tavily web search.
+          Google Gemini (<span className="font-mono text-[#C4B5FD]">gemini-3.5-flash-lite</span> primary,{' '}
+          <span className="font-mono text-[#C4B5FD]">gemini-3.1-flash-lite</span> secondary) is the default benchmark answer provider alongside self-hosted{' '}
+          <span className="font-mono text-sky-300">SearXNG</span> for independent web search.
         </p>
       </div>
 
@@ -316,38 +333,43 @@ export function ProvidersSettingsPage() {
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <div className="rounded-xl border border-[#8B5CF6]/35 bg-[#121216] p-4">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-[#F5F5F7]">Google Gemini / Gemma</h2>
+            <h2 className="text-sm font-semibold text-[#F5F5F7]">Google Gemini API</h2>
             <span className="rounded border border-[#8B5CF6]/35 bg-[#7C3AED]/15 px-2 py-0.5 text-[10px] font-semibold text-[#C4B5FD]">
-              Default Provider
+              Default LLM
             </span>
           </div>
-          <p className="mt-1.5 font-mono text-[11px] text-[#A1A1B0]">gemma-4-26b-a4b-it</p>
+          <p className="mt-1.5 font-mono text-[11px] text-[#A1A1B0]">
+            gemini-3.5-flash-lite · gemini-3.1-flash-lite
+          </p>
           <p className="mt-1 text-[11px] text-[#717182]">
-            Direct Google GenAI SDK integration for controlled LLM benchmark answers. Search grounding is capability-probed and never fabricated.
+            Direct Google GenAI SDK with minimal thinking and 1,200-token output budget. Requested vs served model IDs are strictly recorded without silent model switching.
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-sky-500/30 bg-[#121216] p-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-[#F5F5F7]">Self-Hosted SearXNG</h2>
+            <span className="rounded border border-sky-500/30 bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-300">
+              Default Web Search
+            </span>
+          </div>
+          <p className="mt-1.5 font-mono text-[11px] text-[#A1A1B0]">
+            Internal Docker · Concurrency 1 · 1.5s pacing · 24h cache
+          </p>
+          <p className="mt-1 text-[11px] text-[#717182]">
+            Zero-cost independent web search kept strictly separate from LLM benchmark answers. Monitors unresponsive upstream engines and deduplicates URLs.
           </p>
         </div>
 
         <div className="rounded-xl border border-[#262633] bg-[#121216] p-4">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-[#F5F5F7]">OpenRouter</h2>
+            <h2 className="text-sm font-semibold text-[#F5F5F7]">Legacy / Optional Adapters</h2>
             <span className="rounded border border-[#343446] bg-[#18181F] px-2 py-0.5 text-[10px] text-[#A1A1B0]">
-              Optional
+              Historical Preserved
             </span>
           </div>
           <p className="mt-1.5 text-[11px] text-[#717182]">
-            Optional secondary multi-model LLM gateway. Historical OpenRouter runs preserve full requested vs served model routing provenance.
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-sky-500/20 bg-[#121216] p-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-[#F5F5F7]">Tavily Web Search</h2>
-            <span className="rounded border border-sky-500/25 bg-sky-500/10 px-2 py-0.5 text-[10px] text-sky-300">
-              Optional Search
-            </span>
-          </div>
-          <p className="mt-1.5 text-[11px] text-[#717182]">
-            Independent web search evidence kept strictly separate from LLM benchmark answers and search grounding chunks.
+            Existing OpenRouter and Tavily adapters &amp; historical observations are preserved in PostgreSQL for provenance, but are not used for new default runs.
           </p>
         </div>
       </div>
@@ -581,12 +603,13 @@ export function ProvidersSettingsPage() {
           {platformStatus && (
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3 text-xs">
               <div className="rounded-lg border border-[#262633] bg-[#18181F] p-4">
-                <div className="font-semibold text-[#F5F5F7]">Google Gemini / Gemma</div>
+                <div className="font-semibold text-[#F5F5F7]">Google Gemini API</div>
                 <div className="mt-1 text-[11px] text-[#717182]">
-                  Default model: <span className="font-mono text-[#C4B5FD]">{platformStatus.providers?.gemini?.defaultModel ?? 'gemma-4-26b-a4b-it'}</span>
+                  Default model: <span className="font-mono text-[#C4B5FD]">{platformStatus.providers?.gemini?.defaultModel ?? 'gemini-3.5-flash-lite'}</span>
                 </div>
                 <div className="mt-1 text-[11px] text-[#A1A1B0]">
-                  Platform key: {platformStatus.providers?.gemini?.platformKeyConfigured ? 'Configured' : 'Not set'} · Grounding flag:{' '}
+                  Platform key: {platformStatus.providers?.gemini?.platformKeyConfigured ? 'Configured' : 'Not set'} · Thinking:{' '}
+                  {platformStatus.providers?.gemini?.thinkingLevel ?? 'minimal'} · Grounding:{' '}
                   {platformStatus.providers?.gemini?.groundingEnabled ? 'Enabled' : 'Off'}
                 </div>
                 {platformStatus.budgets?.gemini && (
@@ -597,29 +620,27 @@ export function ProvidersSettingsPage() {
               </div>
 
               <div className="rounded-lg border border-[#262633] bg-[#18181F] p-4">
-                <div className="font-semibold text-[#F5F5F7]">OpenRouter</div>
+                <div className="font-semibold text-[#F5F5F7]">Self-Hosted SearXNG</div>
                 <div className="mt-1 text-[11px] text-[#717182]">
-                  Mode: {platformStatus.providerMode} · Key: {platformStatus.openrouterConfigured ? 'Configured' : 'Not set'}
+                  Status: {platformStatus.searxngConfigured ? 'Configured' : 'Not set'} · 24h Redis cache · 1.5s pacing
                 </div>
-                {platformStatus.budgets?.openrouter && (
+                {platformStatus.budgets?.searxng && (
                   <div className="mt-2 font-mono text-[11px] text-[#D4D4DE] tabular-nums">
-                    Today: {platformStatus.budgets.openrouter.usedToday} / {platformStatus.budgets.openrouter.dailyLimit} (
-                    {platformStatus.budgets.openrouter.remainingToday} left)
+                    Today: {platformStatus.budgets.searxng.usedToday} / {platformStatus.budgets.searxng.dailyLimit} (
+                    {platformStatus.budgets.searxng.remainingToday} left)
                   </div>
                 )}
               </div>
 
               <div className="rounded-lg border border-[#262633] bg-[#18181F] p-4">
-                <div className="font-semibold text-[#F5F5F7]">Tavily Web Search</div>
+                <div className="font-semibold text-[#F5F5F7]">Legacy OpenRouter &amp; Tavily</div>
                 <div className="mt-1 text-[11px] text-[#717182]">
-                  Key: {platformStatus.tavilyConfigured ? 'Configured' : 'Not set'} · 24h cache active
+                  OpenRouter: {platformStatus.openrouterConfigured ? 'Key set' : 'Off'} · Tavily:{' '}
+                  {platformStatus.tavilyConfigured ? 'Key set (legacy)' : 'Off'}
                 </div>
-                {platformStatus.budgets?.tavily && (
-                  <div className="mt-2 font-mono text-[11px] text-[#D4D4DE] tabular-nums">
-                    Month: {platformStatus.budgets.tavily.usedThisMonth} / {platformStatus.budgets.tavily.monthlyLimit} · Today:{' '}
-                    {platformStatus.budgets.tavily.usedToday} / {platformStatus.budgets.tavily.dailyLimit}
-                  </div>
-                )}
+                <div className="mt-2 font-mono text-[11px] text-[#A1A1B0]">
+                  Historical records preserved; not used for default runs
+                </div>
               </div>
             </div>
           )}
@@ -690,7 +711,7 @@ export function ProvidersSettingsPage() {
                   >
                     {(probeResult.probe?.googleSearchGrounding?.supported ?? probeResult.groundingSupported)
                       ? 'SUPPORTED'
-                      : 'NOT SUPPORTED (use Tavily for independent web search)'}
+                      : 'NOT SUPPORTED on free tier (use self-hosted SearXNG for independent web search)'}
                   </span>
                 </div>
               </div>
@@ -713,9 +734,9 @@ export function ProvidersSettingsPage() {
                 </div>
               </div>
               <div className="rounded-lg border border-[#262633] bg-[#18181F] p-3">
-                <div className="text-[10px] uppercase text-[#717182]">Tavily Credits</div>
+                <div className="text-[10px] uppercase text-[#717182]">SearXNG Searches</div>
                 <div className="mt-1 font-mono text-sm font-semibold text-sky-300 tabular-nums">
-                  {usageData.summary.tavilyCredits ?? 0}
+                  {usageData.summary.searxngRequests ?? 0}
                 </div>
               </div>
               <div className="rounded-lg border border-[#262633] bg-[#18181F] p-3">

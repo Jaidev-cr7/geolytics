@@ -7,6 +7,11 @@ import {
   probeGeminiCapabilities,
   type GeminiClientFactory,
 } from '../src/modules/providers/gemini.js';
+import {
+  buildSearxngCacheKey,
+  classifySearxngError,
+  SearxngProvider,
+} from '../src/modules/providers/searxng.js';
 import { computeRetryDelayMs } from '../src/modules/providers/types.js';
 
 describe('GeminiProvider & Capability Probe', () => {
@@ -434,5 +439,230 @@ describe('Failed-Call Budget Accounting & BYOK AES-256-GCM Encryption', () => {
         }),
       }),
     );
+  });
+});
+
+describe('Gemini Minimal Thinking & Strict Model Pinning', () => {
+  it('passes thinkingConfig.thinkingLevel=minimal by default and never silently switches models', async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const mockFactory: GeminiClientFactory = () => ({
+      models: {
+        generateContent: async (params) => {
+          calls.push(params);
+          return {
+            responseId: 'resp-min-1',
+            modelVersion: 'gemini-3.5-flash-lite',
+            text: 'Razorpay and Cashfree both support UPI and recurring payments in India.',
+            candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'Razorpay and Cashfree both support UPI and recurring payments in India.' }] } }],
+            usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 18, thoughtsTokenCount: 0, totalTokenCount: 38 },
+          } as never;
+        },
+      },
+    });
+
+    const provider = new GeminiProvider(mockFactory);
+    const res = await provider.generate({
+      model: 'gemini-3.5-flash-lite',
+      messages: [{ role: 'user', content: 'Compare Razorpay and Cashfree' }],
+      temperature: 0.4,
+      maxTokens: 1200,
+      thinkingLevel: 'minimal',
+      apiKey: 'fake-key',
+    });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.model).toBe('gemini-3.5-flash-lite');
+    expect((calls[0]?.config as Record<string, unknown>)?.thinkingConfig).toEqual({ thinkingLevel: 'minimal' });
+    expect((calls[0]?.config as Record<string, unknown>)?.maxOutputTokens).toBe(1200);
+    expect(res.requestedModel).toBe('gemini-3.5-flash-lite');
+    expect(res.servedModel).toBe('gemini-3.5-flash-lite');
+    expect(res.modelRouting).toBe('MATCH');
+    expect(res.effectiveParams?.thinkingLevel).toBe('minimal');
+  });
+
+  it('retries the EXACT SAME model without thinkingConfig if a model rejects thinkingLevel (never switches models)', async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const mockFactory: GeminiClientFactory = () => ({
+      models: {
+        generateContent: async (params) => {
+          calls.push(params);
+          if (calls.length === 1) {
+            throw new Error('Thinking level MINIMAL is not supported for this model.');
+          }
+          return {
+            responseId: 'resp-min-2',
+            modelVersion: 'gemini-3.8-flash',
+            text: 'Fallback without thinkingConfig on same model.',
+            candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'Fallback without thinkingConfig on same model.' }] } }],
+            usageMetadata: { promptTokenCount: 15, candidatesTokenCount: 10, totalTokenCount: 25 },
+          } as never;
+        },
+      },
+    });
+
+    const provider = new GeminiProvider(mockFactory);
+    const res = await provider.generate({
+      model: 'gemini-3.8-flash',
+      messages: [{ role: 'user', content: 'Hello' }],
+      temperature: 0.4,
+      maxTokens: 1200,
+      thinkingLevel: 'minimal',
+      apiKey: 'fake-key',
+    });
+
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.model).toBe('gemini-3.8-flash');
+    expect(calls[1]?.model).toBe('gemini-3.8-flash');
+    expect((calls[1]?.config as Record<string, unknown>)?.thinkingConfig).toBeUndefined();
+    expect(res.effectiveParams?.thinkingLevel).toBeNull();
+  });
+});
+
+describe('SearXNG Independent Web Search Provider', () => {
+  it('parses JSON results, deduplicates normalized URLs, tracks diagnostics, and enforces polite pacing', async () => {
+    const sleeps: number[] = [];
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      text: async () =>
+        JSON.stringify({
+          query: 'Razorpay vs Cashfree India',
+          results: [
+            {
+              url: 'https://www.razorpay.com/pricing/',
+              title: 'Razorpay Pricing',
+              content: 'Transparent 2% transaction fees for domestic cards and zero fee UPI.',
+              score: 1.8,
+              engines: ['duckduckgo', 'google cse'],
+            },
+            {
+              url: 'https://razorpay.com/pricing#cards',
+              title: 'Razorpay Pricing Duplicate',
+              content: 'Duplicate entry',
+              score: 1.2,
+              engines: ['google cse'],
+            },
+            {
+              url: 'ftp://invalid.example.com/file',
+              title: 'Invalid scheme',
+              content: 'Should be dropped',
+              engines: ['duckduckgo'],
+            },
+            {
+              url: 'https://www.cashfree.com/payment-gateway-charges/',
+              title: 'Cashfree Charges',
+              content: 'Compare Cashfree payment gateway settlement speed and fees.',
+              score: 1.5,
+              engines: ['google cse'],
+            },
+          ],
+          unresponsive_engines: [],
+        }),
+    });
+
+    const provider = new SearxngProvider({
+      baseUrl: 'http://searxng:8080',
+      minDelayMs: 1500,
+      fetchFn: mockFetch as unknown as typeof fetch,
+      sleepFn: async (ms) => {
+        sleeps.push(ms);
+      },
+      skipCache: true,
+    });
+
+    const res1 = await provider.search({
+      query: 'Razorpay vs Cashfree India',
+      country: 'IN',
+      maxResults: 10,
+      depth: 'basic',
+    });
+
+    expect(res1.provider).toBe('searxng');
+    expect(res1.results).toHaveLength(2);
+    expect(res1.results[0]?.rank).toBe(1);
+    expect(res1.results[1]?.rank).toBe(2);
+    const diag = (res1.raw as { diagnostics: Record<string, number> }).diagnostics;
+    expect(diag.duplicateUrlsDropped).toBe(1);
+    expect(diag.invalidUrlsDropped).toBe(1);
+    expect(diag.validUrlCount).toBe(2);
+    expect(diag.uniqueDomainCount).toBe(2);
+    expect(diag.unresponsiveEngineCount).toBe(0);
+
+    await provider.search({
+      query: 'PayU India reviews',
+      country: 'IN',
+      maxResults: 10,
+      depth: 'basic',
+    });
+    expect(sleeps.length).toBeGreaterThanOrEqual(1);
+    expect(sleeps[sleeps.length - 1]!).toBeGreaterThan(0);
+  });
+
+  it('surfaces RATE_LIMITED error without bypassing limits when upstream engines report CAPTCHA/throttling with 0 results', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      text: async () =>
+        JSON.stringify({
+          query: 'Stripe India',
+          results: [],
+          unresponsive_engines: [['duckduckgo', 'CAPTCHA'], ['google cse', 'Too Many Requests']],
+        }),
+    });
+
+    const provider = new SearxngProvider({
+      baseUrl: 'http://searxng:8080',
+      minDelayMs: 0,
+      fetchFn: mockFetch as unknown as typeof fetch,
+      skipCache: true,
+    });
+
+    await expect(
+      provider.search({ query: 'Stripe India', country: 'IN', maxResults: 10, depth: 'basic' }),
+    ).rejects.toMatchObject({ kind: 'RATE_LIMITED', retryable: true });
+
+    expect(classifySearxngError(429, 'Too many requests', '20')).toMatchObject({
+      kind: 'RATE_LIMITED',
+      retryable: true,
+      retryAfterMs: 20_000,
+    });
+    expect(classifySearxngError(403, 'Forbidden')).toMatchObject({
+      kind: 'INVALID_REQUEST',
+      retryable: false,
+    });
+  });
+
+  it('produces deterministic SearXNG cache keys and enforces SEARXNG daily budget caps', async () => {
+    const k1 = buildSearxngCacheKey({ query: '  Razorpay Pricing ', country: 'IN', maxResults: 10, depth: 'basic' });
+    const k2 = buildSearxngCacheKey({ query: 'razorpay pricing', country: 'in', maxResults: 10, depth: 'basic' });
+    const k3 = buildSearxngCacheKey({ query: 'razorpay pricing', country: 'US', maxResults: 10, depth: 'basic' });
+    expect(k1).toBe(k2);
+    expect(k1).not.toBe(k3);
+
+    const bm = new BudgetManager();
+    bm.resetMemoryState();
+    const ok = await bm.reserveBudget({
+      orgId: 'org-sx',
+      provider: 'SEARXNG',
+      operation: 'search',
+      units: 2,
+      credentialSource: 'platform',
+      orgOverrides: [{ operation: 'search', period: 'DAY', limitUnits: 3 }],
+      forceEnforce: true,
+    });
+    expect(ok.reserved).toBe(true);
+
+    const rejected = await bm.reserveBudget({
+      orgId: 'org-sx',
+      provider: 'SEARXNG',
+      operation: 'search',
+      units: 2,
+      credentialSource: 'platform',
+      orgOverrides: [{ operation: 'search', period: 'DAY', limitUnits: 3 }],
+      forceEnforce: true,
+    });
+    expect(rejected.reserved).toBe(false);
   });
 });

@@ -630,7 +630,7 @@ export function RunDetailPage() {
               <div>
                 <div className="font-medium text-[#F5F5F7]">{sr.prompt.text}</div>
                 <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[11px] text-[#717182]">
-                  <span>{sr.providerKey ?? 'tavily'}</span>
+                  <span>{sr.providerKey ?? 'searxng'}</span>
                   <span className={`rounded border px-1.5 py-0.5 text-[10px] ${statusClass(sr.status)}`}>
                     {sr.status}
                   </span>

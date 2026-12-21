@@ -9,7 +9,9 @@ import {
   ORG_ROLES,
   RENDER_MODES,
   SEARCH_INTENTS,
+  SEARCH_PROVIDER_KEYS,
   SENTIMENT_LABELS,
+  THINKING_LEVELS,
 } from './enums.js';
 
 /** Reusable bounded text helpers */
@@ -97,10 +99,11 @@ export const createRunSchema = z
     modelIds: z.array(z.string().uuid()).min(0).max(5),
     repetitions: z.number().int().min(1).max(5).default(3),
     includeSearch: z.boolean().default(true),
-    searchProviders: z.array(z.enum(['tavily', 'google_search_grounding'])).max(3).optional(),
+    searchProviders: z.array(z.enum(SEARCH_PROVIDER_KEYS)).max(3).optional(),
     searchRepetitions: z.number().int().min(1).max(3).default(1),
     temperature: z.number().min(0).max(1.5).default(0.7),
-    maxTokens: z.number().int().min(100).max(2000).default(800),
+    maxTokens: z.number().int().min(100).max(4000).default(1200),
+    thinkingLevel: z.enum(THINKING_LEVELS).default('minimal'),
     seed: z.number().int().optional(),
     useGrounding: z.boolean().default(false),
   })
@@ -175,7 +178,7 @@ export const upsertByokKeySchema = z.object({
 });
 
 export const upsertProviderBudgetSchema = z.object({
-  provider: z.enum(BYOK_PROVIDERS),
+  provider: z.enum(['GEMINI', 'OPENROUTER', 'TAVILY', 'SEARXNG']),
   operation: z.enum(['benchmark', 'generation', 'search', 'grounding']),
   period: z.enum(['DAY', 'MONTH']),
   limitUnits: z.number().int().min(0).max(1_000_000),

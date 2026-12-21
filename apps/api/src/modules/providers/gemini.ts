@@ -211,12 +211,17 @@ export class GeminiProvider implements LlmProvider {
         parts: [{ text: m.content }],
       }));
 
-    const buildConfig = (inlineSystemPrompt: boolean): Record<string, unknown> => {
+    const effectiveThinkingLevel = req.thinkingLevel ?? env.GEMINI_THINKING_LEVEL;
+
+    const buildConfig = (inlineSystemPrompt: boolean, includeThinking: boolean): Record<string, unknown> => {
       const cfg: Record<string, unknown> = {
         temperature: req.temperature,
         maxOutputTokens: req.maxTokens,
       };
       if (req.seed !== undefined) cfg.seed = req.seed;
+      if (includeThinking && effectiveThinkingLevel && effectiveThinkingLevel !== 'default') {
+        cfg.thinkingConfig = { thinkingLevel: effectiveThinkingLevel };
+      }
       if (systemText && !inlineSystemPrompt) {
         cfg.systemInstruction = systemText;
       }
@@ -243,6 +248,8 @@ export class GeminiProvider implements LlmProvider {
     };
 
     let systemPromptPlacement: 'system_instruction' | 'user_prefix' = 'system_instruction';
+    let appliedThinkingLevel: string | null =
+      effectiveThinkingLevel && effectiveThinkingLevel !== 'default' ? effectiveThinkingLevel : null;
     let response: GenerateContentResponse;
 
     try {
@@ -250,7 +257,7 @@ export class GeminiProvider implements LlmProvider {
         response = await client.models.generateContent({
           model: req.model,
           contents: buildContents(false),
-          config: buildConfig(false),
+          config: buildConfig(false, true),
         });
       } catch (firstErr) {
         const msg = firstErr instanceof Error ? firstErr.message.toLowerCase() : '';
@@ -266,7 +273,19 @@ export class GeminiProvider implements LlmProvider {
           response = await client.models.generateContent({
             model: req.model,
             contents: buildContents(true),
-            config: buildConfig(true),
+            config: buildConfig(true, true),
+          });
+        } else if (
+          appliedThinkingLevel &&
+          (msg.includes('thinking level') || msg.includes('thinkingconfig') || msg.includes('thinking_config'))
+        ) {
+          // If a specific model rejects a thinkingLevel parameter, retry the EXACT SAME model
+          // without thinkingConfig (never silently switch models).
+          appliedThinkingLevel = null;
+          response = await client.models.generateContent({
+            model: req.model,
+            contents: buildContents(false),
+            config: buildConfig(false, false),
           });
         } else {
           throw firstErr;
@@ -345,6 +364,7 @@ export class GeminiProvider implements LlmProvider {
         temperature: req.temperature,
         maxOutputTokens: req.maxTokens,
         seed: req.seed ?? null,
+        thinkingLevel: appliedThinkingLevel,
         useGrounding: Boolean(req.useGrounding),
         systemPromptPlacement,
       },

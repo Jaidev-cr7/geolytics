@@ -64,27 +64,38 @@ const envSchema = z.object({
 
   PROVIDER_MODE: z.enum(['fixture', 'live']).default('fixture'),
   DEFAULT_LLM_PROVIDER: z.enum(['gemini', 'openrouter']).default('gemini'),
+  DEFAULT_SEARCH_PROVIDER: z.enum(['searxng', 'tavily']).default('searxng'),
   ALLOW_BYOK_ONLY: boolFlag(false),
 
-  // Google Gemini / Gemma direct API (default benchmark answer provider)
+  // Google Gemini direct API (default benchmark answer provider)
   GEMINI_API_KEY: z.string().default(''),
-  GEMINI_MODEL: z.string().trim().min(1).default('gemma-4-26b-a4b-it'),
+  GEMINI_MODEL: z.string().trim().min(1).default('gemini-3.5-flash-lite'),
   GEMINI_BENCHMARK_MODELS: z
     .string()
-    .default('')
+    .default('gemini-3.5-flash-lite,gemini-3.1-flash-lite')
     .transform((s) =>
       s
         .split(',')
         .map((m) => m.trim())
         .filter(Boolean),
     ),
-  GEMINI_GENERATION_MODEL: z.string().default(''),
+  GEMINI_GENERATION_MODEL: z.string().default('gemini-3.5-flash-lite'),
+  GEMINI_THINKING_LEVEL: z.enum(['minimal', 'low', 'medium', 'high', 'default']).default('minimal'),
+  DEFAULT_BENCHMARK_MAX_TOKENS: z.coerce.number().int().min(100).max(4000).default(1200),
   GEMINI_DAILY_REQUEST_LIMIT: z.coerce.number().int().min(1).default(200),
   GEMINI_BENCHMARK_RESERVE: z.coerce.number().int().min(1).default(160),
   GEMINI_GENERATION_RESERVE: z.coerce.number().int().min(0).default(40),
   GEMINI_RPM_LIMIT: z.coerce.number().int().min(1).default(15),
   GEMINI_GROUNDING_DAILY_LIMIT: z.coerce.number().int().min(0).default(50),
   GEMINI_GROUNDING_ENABLED: boolFlag(false),
+
+  // Self-hosted SearXNG (default zero-cost independent web-search provider)
+  SEARXNG_BASE_URL: z.string().url().default('http://localhost:8888'),
+  SEARXNG_DAILY_REQUEST_LIMIT: z.coerce.number().int().min(1).default(250),
+  SEARXNG_CACHE_TTL_SECONDS: z.coerce.number().int().min(60).default(86400),
+  SEARXNG_MIN_DELAY_MS: z.coerce.number().int().min(0).max(15000).default(1500),
+  SEARXNG_TIMEOUT_MS: z.coerce.number().int().min(2000).max(60000).default(20000),
+  SEARXNG_LANGUAGE: z.string().trim().min(2).max(16).default('en-IN'),
 
   // OpenRouter (legacy / optional secondary provider; preserved for historical observations)
   OPENROUTER_API_KEY: z.string().default(''),
@@ -106,7 +117,7 @@ const envSchema = z.object({
   OPENROUTER_GENERATION_RESERVE: z.coerce.number().int().min(0).default(10),
   OPENROUTER_RPM_LIMIT: z.coerce.number().int().min(1).default(15),
 
-  // Tavily (optional independent web-search provider)
+  // Tavily (legacy/optional search provider; preserved for historical data, not default)
   TAVILY_API_KEY: z.string().default(''),
   TAVILY_BASE_URL: z.string().url().default('https://api.tavily.com'),
   TAVILY_MONTHLY_CREDIT_LIMIT: z.coerce.number().int().min(1).default(950),

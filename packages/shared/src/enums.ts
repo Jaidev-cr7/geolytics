@@ -50,7 +50,7 @@ export const EVIDENCE_METADATA: Record<EvidenceType, EvidenceMetadata> = {
     label: 'Web Search Evidence',
     shortLabel: 'Web Search',
     description:
-      'Independent web-search results retrieved from a configured search provider (e.g., Tavily).',
+      'Independent web-search results retrieved from the configured search provider (self-hosted SearXNG by default; historical Tavily records preserved).',
     disclaimer: 'Not Google rankings and not citations from an AI assistant.',
   },
   DERIVED_ESTIMATE: {
@@ -223,3 +223,9 @@ export type FindingAssertion = (typeof FINDING_ASSERTIONS)[number];
 
 export const BYOK_PROVIDERS = ['GEMINI', 'OPENROUTER', 'TAVILY'] as const;
 export type ByokProvider = (typeof BYOK_PROVIDERS)[number];
+
+export const SEARCH_PROVIDER_KEYS = ['searxng', 'tavily', 'google_search_grounding'] as const;
+export type SearchProviderKey = (typeof SEARCH_PROVIDER_KEYS)[number];
+
+export const THINKING_LEVELS = ['minimal', 'low', 'medium', 'high', 'default'] as const;
+export type ThinkingLevel = (typeof THINKING_LEVELS)[number];

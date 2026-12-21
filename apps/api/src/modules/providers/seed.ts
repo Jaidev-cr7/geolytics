@@ -3,6 +3,12 @@ import { prisma } from '../../lib/db.js';
 import { logger } from '../../lib/logger.js';
 
 function formatGeminiDisplayName(modelId: string): string {
+  if (modelId === 'gemini-3.5-flash-lite') {
+    return 'Gemini 3.5 Flash-Lite (Google Gemini API · Primary)';
+  }
+  if (modelId === 'gemini-3.1-flash-lite') {
+    return 'Gemini 3.1 Flash-Lite (Google Gemini API · Secondary)';
+  }
   if (modelId === 'gemma-4-26b-a4b-it') {
     return 'Gemma 4 26B A4B IT (Google Gemini API)';
   }
@@ -23,7 +29,7 @@ export async function seedSystemDefaults(): Promise<void> {
   const env = getEnv();
   const geminiModels = getGeminiModels(env);
 
-  // 1. Seed direct Google Gemini / Gemma default model(s) as enabled
+  // 1. Seed configured Google Gemini default models as enabled
   for (const modelId of geminiModels) {
     await prisma.llmModel.upsert({
       where: {
@@ -33,6 +39,7 @@ export async function seedSystemDefaults(): Promise<void> {
         },
       },
       update: {
+        displayName: formatGeminiDisplayName(modelId),
         enabled: true,
         deprecatedAt: null,
       },
@@ -46,6 +53,15 @@ export async function seedSystemDefaults(): Promise<void> {
       },
     });
   }
+
+  // Keep older Gemini models in DB for historical provenance, but disable ones not in GEMINI_BENCHMARK_MODELS
+  await prisma.llmModel.updateMany({
+    where: {
+      provider: 'gemini',
+      modelIdentifier: { notIn: geminiModels },
+    },
+    data: { enabled: false },
+  });
 
   // 2. Keep OpenRouter models strictly optional:
   // Only seed when OPENROUTER_API_KEY AND OPENROUTER_BENCHMARK_MODELS are explicitly configured.
@@ -74,6 +90,12 @@ export async function seedSystemDefaults(): Promise<void> {
         },
       });
     }
+  } else {
+    // Keep historical OpenRouter rows intact, but disable them when OpenRouter is not configured
+    await prisma.llmModel.updateMany({
+      where: { provider: 'openrouter' },
+      data: { enabled: false },
+    });
   }
 
   // 3. Preserve active custom sentiment model & pretrained baseline fallback

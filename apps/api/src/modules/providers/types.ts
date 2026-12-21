@@ -1,4 +1,4 @@
-import type { ModelRoutingStatus, ProviderErrorKind } from '@geolytics/shared';
+import type { ModelRoutingStatus, ProviderErrorKind, ThinkingLevel } from '@geolytics/shared';
 
 export interface LlmMessage {
   role: 'system' | 'user' | 'assistant';
@@ -14,6 +14,7 @@ export interface LlmRequest {
   timeoutMs?: number;
   country?: string;
   language?: string;
+  thinkingLevel?: ThinkingLevel;
   useGrounding?: boolean;
   /** Optional decrypted BYOK key; adapter falls back to platform env key when omitted. */
   apiKey?: string;

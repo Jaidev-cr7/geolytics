@@ -17,8 +17,11 @@ export interface ResolvedCredential {
  */
 export async function resolveProviderCredential(
   organizationId: string,
-  provider: ByokProvider,
+  provider: ByokProvider | 'SEARXNG',
 ): Promise<ResolvedCredential> {
+  if (provider === 'SEARXNG') {
+    return { apiKey: null, source: 'platform' };
+  }
   const env = getEnv();
   if (env.PROVIDER_MODE === 'fixture') {
     return { apiKey: null, source: 'none' };

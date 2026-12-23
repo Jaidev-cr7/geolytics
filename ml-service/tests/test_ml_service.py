@@ -265,3 +265,18 @@ def test_v1_evaluate_endpoint_preserves_active_model_and_validates_inputs() -> N
         headers=AUTH_HEADERS,
     )
     assert bad_label.status_code == 400
+
+
+def test_comparative_target_marker_isolation():
+    """Verifies target-conditioned formatting wraps ONLY the requested brand in comparative text."""
+    text = "Alpha offers excellent customer support, while Beta has poor reliability."
+    sa_a, sb_a = format_sentiment_input(text, "Alpha", "SUPPORT")
+    sa_b, sb_b = format_sentiment_input(text, "Beta", "RELIABILITY")
+
+    assert sa_a == "Alpha | SUPPORT"
+    assert sb_a == "<t>Alpha</t> offers excellent customer support, while Beta has poor reliability."
+    assert "<t>Beta</t>" not in sb_a
+
+    assert sa_b == "Beta | RELIABILITY"
+    assert sb_b == "Alpha offers excellent customer support, while <t>Beta</t> has poor reliability."
+    assert "<t>Alpha</t>" not in sb_b

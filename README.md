@@ -158,7 +158,20 @@ Training and FastAPI inference (`ml-service/app/sentiment.py`) share the exact s
 
 - **Payment-domain retention:** `fintech_and_payments` Macro-F1 `0.7628` across combined test (`n = 143`), `0.7111` on seen-brand test (`n = 100`).
 - **Historical V1/V2 note:** V1's original `0.6798` Macro-F1 (`n = 209` payment-only test) and V2's original `0.6589` Macro-F1 (`n = 541` payment-only test) were measured on different payment-only test splits; the table above is the controlled head-to-head comparison on identical general-purpose holdouts.
-- **Known V3 limitation:** Single-sentence opposing-polarity comparative clauses (e.g. `"Alpha has great support, while Beta has poor reliability"`) can still trigger `MIXED` for both targets, and evaluation metrics reflect agreement with LLM-assisted annotations rather than independently human-audited ground truth.
+
+### Independent Human-Annotated Public Benchmark Evaluation (Frozen `v3.0.0`)
+To evaluate `v3.0.0` independently of Gemini annotations, we ran zero-contamination evaluations (`0` exact text overlap with V3 training) on three publicly available human-annotated NLP test sets, preserving original human labels:
+
+| Public Human Benchmark | Provenance & Role | n | Projected Acc / Macro-F1 | Raw 4-Class Acc | Opposing-Polarity Pairs (n) | Pair Exact Acc (4-Class) | Cross-Target Leakage | MIXED FP on Opposing Pairs |
+|---|---|---:|---|---:|---:|---:|---:|---:|
+| **MAMS-ATSA Test** | Jiang et al. EMNLP 2019 (Apache-2.0) — multi-target conflicting ABSA | 1,336 | `53.67%` / `0.5199` (3-class) | `50.37%` | 105 | `3.81%` | `48.57%` | `35.24%` |
+| **SentiHood Test** | Saeidi et al. COLING 2016 — multi-entity targeted ABSA | 1,679 | `81.66%` / `0.7794` (2-class, ECE `0.0425`) | `50.51%` | 105 | `2.86%` | `46.67%` | `27.62%` |
+| **PerSenT `random_test`** | Bastan et al. COLING 2020 — entity-disjoint news stance (supporting) | 579 | `29.53%` / `0.2947` (3-class) | `29.53%` | — | — | — | — |
+
+### Known `v3.0.0` Comparative Target-Attribution Limitation (Root Cause & V3.1 Plan)
+- **Observed failure:** On `"Alpha offers excellent customer support, while Beta has poor reliability."`, `v3.0.0` predicts `MIXED` for **both** `Alpha` (expected `POSITIVE`, conf `0.7461`) and `Beta` (expected `NEGATIVE`, conf `0.6311`). Across an 8-pair controlled diagnostic suite, `v3.0.0` scores `0.0%` pair-level accuracy (`68.75%` `MIXED` FP rate), while scoring `100%` (`4/4`) on single-target controls.
+- **Root cause:** Only `16` of `5,638` V3.0 training rows (`0.28%`) were paired same-text opposing-polarity examples, compared to `362` `MIXED` rows (`6.4%`). The classifier learned a shortcut predicting `MIXED` whenever positive and negative cues co-occur anywhere in the passage.
+- **V3.1 remediation status:** A leakage-free V3.1 warm-start training package (`geolytics_ml_training_v3_1_target_attribution.zip`, kept outside Git) combining V3.0 training data with official human-annotated `MAMS-ATSA` and `SentiHood` `train` splits (strictly `0` test overlap) has been prepared for GPU training. **`v3.0.0` remains active in production**; this limitation is **not** marked resolved until a trained V3.1 candidate passes both comparative attribution and generalisation acceptance criteria.
 
 ### Model Import, Activation & Rollback (Platform Admins Only)
 ```bash

@@ -61,6 +61,7 @@ ml-training/dataset/*.xlsx
 !ml-training/tests/fixtures/smoke_rows.csv
 geolytics_ml_training*.zip
 geolytics_sentiment_model_*.zip
+v*_evaluation_summary.json
 *.zip
 *.tar.gz
 *.tgz

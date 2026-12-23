@@ -128,28 +128,44 @@ Expected readiness response:
 
 ---
 
-## Sentiment Model Governance & Current Coverage
+## Sentiment Model Architecture, V3 General-Purpose Evaluation & Governance
 
-GEOlytics currently runs **`geolytics-aspect-sentiment` (`v1.0.0`)** in production (Safetensors CPU inference inside `ml-service`), with the pretrained baseline (`distilbert-baseline`, `baseline-v1`) retained as an automatic hot-swappable fallback.
+GEOlytics runs **`geolytics-aspect-sentiment` (`v3.0.0`)** in production (Safetensors CPU inference inside `ml-service`, ~`18.7 ms` avg / `18.2 ms` median single-item latency on CPU), while preserving **`v1.0.0`** and the pretrained baseline (`distilbert-baseline`, `baseline-v1`) as immediate hot-swappable rollback options.
 
 ### Input Contract (`input_format_version = 1`)
-Training and FastAPI inference (`ml-service/app/sentiment.py`) share the exact same target-conditioned input encoding:
+Training and FastAPI inference (`ml-service/app/sentiment.py`) share the exact same dynamic target-conditioned input encoding (no fixed brand list):
 - `segment_a`: `"{target_brand} | {ASPECT}"`
 - `segment_b`: context text with the first case-insensitive word-bounded match of `target_brand` wrapped in `<t>...</t>`
 - Canonical 4-class label map: `0: POSITIVE`, `1: NEGATIVE`, `2: NEUTRAL`, `3: MIXED`
-- Post-hoc temperature scaling (`calibration_temperature` from `metadata.json`) applied to logits before softmax.
+- Post-hoc temperature scaling (`calibration_temperature = 1.3785` for V3) applied to logits before softmax.
 
-### Active V1 Model Scope & Limitations
-- `geolytics-aspect-sentiment v1.0.0` was fine-tuned on 1,268 LLM-assisted payment-gateway examples (initial held-out test split `n = 209`: accuracy `79.90%`, macro-F1 `0.6798`, Mixed F1 `0.4211`).
-- **Important coverage disclosure:** For brands outside payment infrastructure, V1 sentiment scores are surfaced with an explicit UI scope notice and must be treated as directional only — **not** validated general-purpose accuracy.
-- A general-purpose cross-industry V3 model is currently undergoing training externally in Google Colab and has **not** been evaluated or integrated into production. No V3 performance improvements are claimed until independent evaluation and Gold Set validation are completed.
+### V3 Training Provenance & Head-to-Head Evaluation (`n = 3,837` Untouched Holdouts)
+- **Winning candidate:** `cand_b_v1_warmstart_lr2e5` — warm-started from `geolytics-aspect-sentiment:v1.0.0` (`distilbert-base-uncased`, LR `2e-5`, 4 epochs, batch size 32, max length 256, temperature `1.3785`).
+- **Dataset:** `10,293` accepted target-conditioned examples across **141 brands** and **32 industries** (`5,638` train / `818` validation / `772` seen-brand test / `1,755` unseen-brand test / `1,310` unseen-industry test), with zero URL/page/near-duplicate leakage across splits.
+- **Annotation provenance:** Dual-model Gemini (`gemini-3.5-flash-lite` + `gemini-3.1-flash-lite`) adjudicated annotations (4-class agreement `89.02%`, Cohen's κ `0.8320`) — **not** independently human-verified ground truth.
 
-### Model Import & Activation (Platform Admins Only)
+| Holdout Strategy | Model | n | Accuracy | Macro-F1 (95% CI) | Neg Recall | Mixed Recall | ECE | Brier |
+|---|---|---:|---:|---|---:|---:|---:|---:|
+| **Seen-Brand, Unseen-Source** | V1 Production (frozen) | 772 | 53.76% | 0.4770 `[0.4381, 0.5191]` | 77.42% | 23.68% | 0.1420 | 0.6139 |
+| **Seen-Brand, Unseen-Source** | V2 Baseline (frozen) | 772 | 71.50% | 0.6548 `[0.6069, 0.6988]` | 83.33% | 44.74% | 0.1921 | 0.4839 |
+| **Seen-Brand, Unseen-Source** | **V3 (`v3.0.0`)** | 772 | **79.66%** | **0.7444** `[0.6984, 0.7864]` | **83.33%** | **57.89%** | **0.0495** | **0.2856** |
+| **Unseen-Brand (28 brands)** | V1 Production (frozen) | 1,755 | 53.22% | 0.4813 `[0.4550, 0.5074]` | 75.54% | 32.98% | 0.1476 | 0.5999 |
+| **Unseen-Brand (28 brands)** | V2 Baseline (frozen) | 1,755 | 70.71% | 0.6277 `[0.5984, 0.6565]` | 75.34% | 34.04% | 0.1838 | 0.4667 |
+| **Unseen-Brand (28 brands)** | **V3 (`v3.0.0`)** | 1,755 | **80.28%** | **0.7305** `[0.7016, 0.7588]` | **83.37%** | **50.00%** | **0.0444** | **0.2805** |
+| **Unseen-Industry (4 sectors)** | V1 Production (frozen) | 1,310 | 55.19% | 0.4867 `[0.4551, 0.5178]` | 74.16% | 32.20% | 0.1258 | 0.5874 |
+| **Unseen-Industry (4 sectors)** | V2 Baseline (frozen) | 1,310 | 70.61% | 0.6391 `[0.6036, 0.6736]` | 77.51% | 44.07% | 0.1858 | 0.4671 |
+| **Unseen-Industry (4 sectors)** | **V3 (`v3.0.0`)** | 1,310 | **80.99%** | **0.7495** `[0.7121, 0.7818]` | **83.49%** | **55.93%** | **0.0487** | **0.2754** |
+
+- **Payment-domain retention:** `fintech_and_payments` Macro-F1 `0.7628` across combined test (`n = 143`), `0.7111` on seen-brand test (`n = 100`).
+- **Historical V1/V2 note:** V1's original `0.6798` Macro-F1 (`n = 209` payment-only test) and V2's original `0.6589` Macro-F1 (`n = 541` payment-only test) were measured on different payment-only test splits; the table above is the controlled head-to-head comparison on identical general-purpose holdouts.
+- **Known V3 limitation:** Single-sentence opposing-polarity comparative clauses (e.g. `"Alpha has great support, while Beta has poor reliability"`) can still trigger `MIXED` for both targets, and evaluation metrics reflect agreement with LLM-assisted annotations rather than independently human-audited ground truth.
+
+### Model Import, Activation & Rollback (Platform Admins Only)
 ```bash
-docker cp local-model-artifacts/incoming/<model_archive>.zip geo-ml-service-1:/artifacts/incoming/<model_archive>.zip
-docker exec geo-ml-service-1 python -m app.cli import-model /artifacts/incoming/<model_archive>.zip
+docker cp local-model-artifacts/incoming/geolytics_sentiment_model_v3.0.0.zip geo-ml-service-1:/artifacts/incoming/geolytics_sentiment_model_v3.0.0.zip
+docker exec geo-ml-service-1 python -m app.cli import-model /artifacts/incoming/geolytics_sentiment_model_v3.0.0.zip
 ```
-The import CLI enforces ZipSlip protection, rejects pickle weights (`.bin`/`.pt`/`.pkl`), verifies SHA-256 checksums, validates `DistilBertForSequenceClassification` and `input_format_version == 1`, stages files to `/artifacts/sentiment/`, and runs a CPU canary check.
+The import CLI enforces ZipSlip protection, rejects pickle weights (`.bin`/`.pt`/`.pkl`), verifies SHA-256 checksums, validates `DistilBertForSequenceClassification` and `input_format_version == 1`, stages files to `/artifacts/sentiment/`, and runs an 8-item CPU canary check. Platform admins can activate or roll back between `v3.0.0`, `v1.0.0`, and `baseline-v1` via `POST /api/v1/orgs/:orgId/ml/models/:modelId/activate` (persisted across container restarts in `/artifacts/sentiment/active_model.json`).
 
 ---
 

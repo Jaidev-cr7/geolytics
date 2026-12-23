@@ -241,22 +241,33 @@ export function SentimentScopeNotice({
   className?: string;
 }) {
   if (!model) return null;
+  const ver = model.version.replace(/^v/i, '');
+  const isV3General = ver.startsWith('3.');
   const isV1PaymentTrained =
-    model.version.startsWith('1.') || model.name.toLowerCase().includes('geolytics-aspect-sentiment');
+    ver.startsWith('1.') ||
+    (!isV3General && model.name.toLowerCase().includes('geolytics-aspect-sentiment'));
   const isPaymentIndustry = Boolean(industry && PAYMENT_INDUSTRY_RE.test(industry));
-  if (!isV1PaymentTrained) return null;
+  if (!isV3General && !isV1PaymentTrained) return null;
 
   return (
     <div
       className={`glass-subtle flex flex-wrap items-start gap-2.5 rounded-xl border border-[#A3339B]/30 px-3.5 py-2.5 text-[11px] leading-relaxed text-[#C7BBD2] ${className}`}
     >
-      <span className="mt-0.5 inline-flex shrink-0 rounded-full border border-[#A3339B]/40 bg-[#51245F]/45 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#E0B3FF]">
-        {model.name} v{model.version}
+      <span
+        className={`mt-0.5 inline-flex shrink-0 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+          isV3General
+            ? 'border-[#DFFF4F]/35 bg-[#DFFF4F]/12 text-[#DFFF4F]'
+            : 'border-[#A3339B]/40 bg-[#51245F]/45 text-[#E0B3FF]'
+        }`}
+      >
+        {model.name} {model.version.startsWith('v') ? model.version : `v${model.version}`}
       </span>
       <p className="min-w-0 flex-1">
-        {isPaymentIndustry
-          ? 'Active sentiment predictions use the production V1 model trained on LLM-assisted payment-domain annotations. Validate critical decisions against an independent human-reviewed Gold Set.'
-          : 'Active sentiment predictions use the production V1 model (trained on payment-gateway data). For brands outside payment infrastructure, treat scores as directional only — not validated general-purpose accuracy — until a cross-industry model is evaluated and promoted.'}
+        {isV3General
+          ? 'Scored by the general-purpose V3 cross-industry model (trained across 32 industries; unseen-brand Macro-F1 0.7305, unseen-industry Macro-F1 0.7495 on dual-model LLM-assisted evaluations). Validate critical business decisions against an independent human-reviewed Gold Set.'
+          : isPaymentIndustry
+            ? 'Active sentiment predictions use the V1 model trained on LLM-assisted payment-domain annotations. Validate critical decisions against an independent human-reviewed Gold Set.'
+            : 'Active sentiment predictions use the V1 model (trained on payment-gateway data). For brands outside payment infrastructure, treat scores as directional only — not validated general-purpose accuracy.'}
       </p>
     </div>
   );

@@ -644,7 +644,7 @@ export async function processSearchExecute(
     try {
       const [brands, activeSentimentModel] = await Promise.all([
         prisma.brand.findMany({
-          where: { organizationId: orgId, deletedAt: null },
+          where: { organizationId: orgId, deletedAt: null, monitoringActive: true },
           include: { aliases: true },
         }),
         prisma.modelVersion.findFirst({
@@ -866,7 +866,7 @@ export async function processAnalyzeResponse(
   try {
     const [brands, activeSentimentModel] = await Promise.all([
       prisma.brand.findMany({
-        where: { organizationId: orgId, deletedAt: null },
+        where: { organizationId: orgId, deletedAt: null, monitoringActive: true },
         include: { aliases: true },
       }),
       prisma.modelVersion.findFirst({

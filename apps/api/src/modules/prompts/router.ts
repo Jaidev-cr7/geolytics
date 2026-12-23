@@ -25,19 +25,21 @@ export const topicsRouter = Router({ mergeParams: true });
 promptsRouter.get('/', async (req, res, next) => {
   try {
     const orgId = req.org!.orgId;
-    const { topicId, personaId, intent, active } = req.query;
+    const { topicId, personaId, targetBrandId, intent, active } = req.query;
     const prompts = await prisma.prompt.findMany({
       where: {
         organizationId: orgId,
         deletedAt: null,
         ...(typeof topicId === 'string' && topicId ? { topicId } : {}),
         ...(typeof personaId === 'string' && personaId ? { personaId } : {}),
+        ...(typeof targetBrandId === 'string' && targetBrandId ? { targetBrandId } : {}),
         ...(typeof intent === 'string' && intent ? { intent: intent as never } : {}),
         ...(active === 'true' ? { isActive: true } : active === 'false' ? { isActive: false } : {}),
       },
       include: {
         topic: { select: { id: true, name: true } },
         persona: { select: { id: true, name: true } },
+        targetBrand: { select: { id: true, name: true, kind: true, industry: true } },
         _count: { select: { aiResponses: true, searchRuns: true } },
       },
       orderBy: { createdAt: 'desc' },
@@ -88,6 +90,7 @@ promptsRouter.post(
         text: string;
         topicId?: string | null;
         personaId?: string | null;
+        targetBrandId?: string | null;
         intent?:
           | 'INFORMATIONAL'
           | 'COMMERCIAL_INVESTIGATION'
@@ -103,6 +106,16 @@ promptsRouter.post(
         isActive: boolean;
       };
 
+      if (body.targetBrandId) {
+        const brandExists = await prisma.brand.findFirst({
+          where: { id: body.targetBrandId, organizationId: orgId, deletedAt: null },
+          select: { id: true },
+        });
+        if (!brandExists) {
+          return next(Errors.badRequest('Selected target brand does not exist in this organization'));
+        }
+      }
+
       const textHash = sha256Hex(body.text.trim().toLowerCase());
       const intentSuggestion = await mlClient.classifyIntent(body.text);
 
@@ -113,6 +126,7 @@ promptsRouter.post(
           textHash,
           topicId: body.topicId ?? null,
           personaId: body.personaId ?? null,
+          targetBrandId: body.targetBrandId ?? null,
           intent: body.intent ?? intentSuggestion.intent,
           intentSuggested: intentSuggestion.intent,
           intentConfidence: intentSuggestion.confidence,
@@ -125,6 +139,7 @@ promptsRouter.post(
         include: {
           topic: { select: { id: true, name: true } },
           persona: { select: { id: true, name: true } },
+          targetBrand: { select: { id: true, name: true, kind: true, industry: true } },
         },
       });
 
@@ -269,13 +284,26 @@ promptsRouter.patch(
       if (!existing) return next(Errors.notFound('Prompt not found'));
 
       const body = req.body as Record<string, unknown>;
+      if (typeof body.targetBrandId === 'string' && body.targetBrandId) {
+        const brandExists = await prisma.brand.findFirst({
+          where: { id: body.targetBrandId, organizationId: orgId, deletedAt: null },
+          select: { id: true },
+        });
+        if (!brandExists) {
+          return next(Errors.badRequest('Selected target brand does not exist in this organization'));
+        }
+      }
       const nextText = typeof body.text === 'string' ? body.text : existing.text;
       const nextHash = sha256Hex(nextText.trim().toLowerCase());
 
       const updated = await prisma.prompt.update({
         where: { id: existing.id },
         data: { ...body, textHash: nextHash },
-        include: { topic: true, persona: true },
+        include: {
+          topic: true,
+          persona: true,
+          targetBrand: { select: { id: true, name: true, kind: true, industry: true } },
+        },
       });
 
       res.json({ prompt: updated });

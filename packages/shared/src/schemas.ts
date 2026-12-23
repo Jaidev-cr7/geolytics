@@ -49,7 +49,7 @@ export const updateMemberRoleSchema = z.object({
 
 export const createBrandSchema = z.object({
   kind: z.enum(BRAND_KINDS).default('PRIMARY'),
-  primaryBrandId: z.string().uuid().optional(),
+  primaryBrandId: z.string().uuid().nullable().optional(),
   name: trimmedString(1, 120),
   websiteUrl: z
     .string()
@@ -60,8 +60,11 @@ export const createBrandSchema = z.object({
       (u) => u.startsWith('http://') || u.startsWith('https://'),
       'Website URL must use http or https',
     ),
-  industry: trimmedString(1, 120).optional().default(''),
+  industry: trimmedString(0, 120).optional().default(''),
   description: trimmedString(0, 2000).optional().default(''),
+  productsServices: z.array(trimmedString(1, 120)).max(30).optional().default([]),
+  monitoringActive: z.boolean().optional().default(true),
+  metadata: z.record(z.unknown()).optional().default({}),
   targetCountries: z.array(z.string().trim().length(2).toUpperCase()).max(20).optional().default(['US']),
   targetAudience: trimmedString(0, 500).optional().default(''),
 });
@@ -92,6 +95,7 @@ export const createPromptSchema = z.object({
   text: trimmedString(5, 1000),
   topicId: z.string().uuid().nullable().optional(),
   personaId: z.string().uuid().nullable().optional(),
+  targetBrandId: z.string().uuid().nullable().optional(),
   intent: z.enum(SEARCH_INTENTS).nullable().optional(),
   country: z.string().trim().length(2).toUpperCase().default('US'),
   language: z.string().trim().min(2).max(10).default('en'),
@@ -128,6 +132,7 @@ export const updateOpportunityStatusSchema = z.object({
 
 export const createBriefSchema = z.object({
   opportunityId: z.string().uuid().optional(),
+  brandId: z.string().uuid().optional(),
   personaId: z.string().uuid().nullable().optional(),
   title: trimmedString(3, 200),
   generateImmediately: z.boolean().default(true),

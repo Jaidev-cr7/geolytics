@@ -39,11 +39,14 @@ brandsRouter.post(
       const orgId = req.org!.orgId;
       const body = req.body as {
         kind: 'PRIMARY' | 'COMPETITOR';
-        primaryBrandId?: string;
+        primaryBrandId?: string | null;
         name: string;
         websiteUrl: string;
         industry: string;
         description: string;
+        productsServices: string[];
+        monitoringActive: boolean;
+        metadata: Record<string, unknown>;
         targetCountries: string[];
         targetAudience: string;
       };
@@ -59,8 +62,22 @@ brandsRouter.post(
         const competitorCount = await prisma.brand.count({
           where: { organizationId: orgId, kind: 'COMPETITOR', deletedAt: null },
         });
-        if (competitorCount >= 10) {
-          return next(Errors.badRequest('Maximum of 10 active competitors per organization'));
+        if (competitorCount >= 25) {
+          return next(Errors.badRequest('Maximum of 25 active competitors per organization'));
+        }
+        if (body.primaryBrandId) {
+          const targetPrimary = await prisma.brand.findFirst({
+            where: {
+              id: body.primaryBrandId,
+              organizationId: orgId,
+              kind: 'PRIMARY',
+              deletedAt: null,
+            },
+            select: { id: true },
+          });
+          if (!targetPrimary) {
+            return next(Errors.badRequest('Referenced primary brand does not exist in this organization'));
+          }
         }
       }
 
@@ -71,11 +88,14 @@ brandsRouter.post(
           data: {
             organizationId: orgId,
             kind: body.kind,
-            primaryBrandId: body.primaryBrandId ?? null,
+            primaryBrandId: body.kind === 'COMPETITOR' ? (body.primaryBrandId ?? null) : null,
             name: body.name,
             websiteUrl: body.websiteUrl,
             industry: body.industry,
             description: body.description,
+            productsServices: body.productsServices,
+            monitoringActive: body.monitoringActive,
+            metadata: body.metadata as never,
             targetCountries: body.targetCountries,
             targetAudience: body.targetAudience,
           },
@@ -133,18 +153,42 @@ brandsRouter.patch(
       if (!existing) return next(Errors.notFound('Brand not found'));
 
       const body = req.body as Partial<{
+        primaryBrandId: string | null;
         name: string;
         websiteUrl: string;
         industry: string;
         description: string;
+        productsServices: string[];
+        monitoringActive: boolean;
+        metadata: Record<string, unknown>;
         targetCountries: string[];
         targetAudience: string;
       }>;
 
+      if (body.primaryBrandId) {
+        const targetPrimary = await prisma.brand.findFirst({
+          where: {
+            id: body.primaryBrandId,
+            organizationId: orgId,
+            kind: 'PRIMARY',
+            deletedAt: null,
+          },
+          select: { id: true },
+        });
+        if (!targetPrimary) {
+          return next(Errors.badRequest('Referenced primary brand does not exist in this organization'));
+        }
+      }
+
+      const updateData: Record<string, unknown> = { ...body };
+      if (existing.kind === 'PRIMARY') {
+        delete updateData.primaryBrandId;
+      }
+
       const updated = await prisma.$transaction(async (tx) => {
         const b = await tx.brand.update({
           where: { id: existing.id },
-          data: body,
+          data: updateData as never,
         });
         if (body.websiteUrl) {
           const { domain } = extractRegistrableDomain(body.websiteUrl);

@@ -3,8 +3,11 @@ import {
   EVIDENCE_METADATA,
   EVIDENCE_TYPES,
   createBrandSchema,
+  createBriefSchema,
+  createPromptSchema,
   createRunSchema,
   registerSchema,
+  updateBrandSchema,
 } from './index.js';
 
 describe('@geolytics/shared', () => {
@@ -31,6 +34,61 @@ describe('@geolytics/shared', () => {
       websiteUrl: 'javascript:alert(1)',
     });
     expect(res.success).toBe(false);
+  });
+
+  it('accepts arbitrary industry-agnostic brands with products, monitoring status, and metadata', () => {
+    const industries = [
+      'Healthcare & Life Sciences',
+      'Automotive & Mobility',
+      'Cloud & Developer Tools',
+      'E-Commerce & Retail',
+      '',
+    ];
+    for (const industry of industries) {
+      const res = createBrandSchema.safeParse({
+        kind: 'PRIMARY',
+        name: 'Nova Health Systems',
+        websiteUrl: 'https://novahealth.example.com',
+        industry,
+        description: 'Regional diagnostics and telehealth network',
+        productsServices: ['Telehealth Portal', 'Lab Diagnostics', 'Patient App'],
+        monitoringActive: true,
+        metadata: { regionTier: 'global', b2b: true },
+        targetCountries: ['US', 'GB'],
+        targetAudience: 'Hospital administrators and patients',
+      });
+      expect(res.success).toBe(true);
+      if (res.success) {
+        expect(res.data.productsServices).toHaveLength(3);
+        expect(res.data.monitoringActive).toBe(true);
+      }
+    }
+  });
+
+  it('supports updating brand monitoringActive, productsServices, and competitor primaryBrandId', () => {
+    const res = updateBrandSchema.safeParse({
+      monitoringActive: false,
+      productsServices: ['EV Fleet Platform', 'Charging Network'],
+      primaryBrandId: '11111111-1111-4111-8111-111111111111',
+    });
+    expect(res.success).toBe(true);
+  });
+
+  it('supports associating prompts and content briefs with arbitrary target brands', () => {
+    const promptRes = createPromptSchema.safeParse({
+      text: 'Which hospital telehealth platforms have the best patient reviews?',
+      targetBrandId: '11111111-1111-4111-8111-111111111111',
+      country: 'US',
+      language: 'en',
+    });
+    expect(promptRes.success).toBe(true);
+
+    const briefRes = createBriefSchema.safeParse({
+      title: 'Telehealth reliability and patient onboarding guide',
+      brandId: '11111111-1111-4111-8111-111111111111',
+      generateImmediately: false,
+    });
+    expect(briefRes.success).toBe(true);
   });
 
   it('allows single-model benchmark runs', () => {

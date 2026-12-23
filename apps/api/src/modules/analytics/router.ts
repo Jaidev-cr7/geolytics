@@ -22,7 +22,7 @@ export const API_MEASUREMENT_DISCLAIMER =
   'Measured via provider API; not consumer AI apps. Results reflect controlled benchmark observations and do not reproduce consumer ChatGPT, Gemini, Perplexity, or Google AI Overview apps.';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SEARCH_PROVIDERS = new Set(['tavily', 'google_search_grounding']);
+const SEARCH_PROVIDERS = new Set(['searxng', 'tavily', 'google_search_grounding']);
 
 function filterValidUuids(ids: readonly string[]): string[] {
   return ids.filter((id) => UUID_RE.test(id));

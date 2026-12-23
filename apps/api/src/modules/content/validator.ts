@@ -15,6 +15,15 @@ export interface EvidenceSourceItem {
 export interface EvidencePack {
   promptText: string;
   brandName: string;
+  brandMetadata?: {
+    brandId?: string;
+    industry?: string;
+    websiteUrl?: string;
+    description?: string;
+    productsServices?: string[];
+    targetAudience?: string;
+    targetCountries?: string[];
+  };
   competitorsMentioned: string[];
   benchmarkExcerpts: Array<{ responseId: string; model: string; excerpt: string }>;
   sources: EvidenceSourceItem[];

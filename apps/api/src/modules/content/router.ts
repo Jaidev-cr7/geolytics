@@ -13,17 +13,49 @@ import { sanitizeBriefContent, type EvidencePack } from './validator.js';
 
 export const contentRouter = Router({ mergeParams: true });
 
-async function buildEvidencePack(orgId: string, opportunityId?: string): Promise<EvidencePack> {
-  const primary = await prisma.brand.findFirst({
-    where: { organizationId: orgId, kind: 'PRIMARY', deletedAt: null },
-  });
-  const brandName = primary?.name ?? 'Target Brand';
+async function buildEvidencePack(
+  orgId: string,
+  opportunityId?: string,
+  brandId?: string,
+): Promise<EvidencePack> {
+  const [selectedBrand, competitors] = await Promise.all([
+    brandId
+      ? prisma.brand.findFirst({
+          where: { id: brandId, organizationId: orgId, deletedAt: null },
+        })
+      : prisma.brand.findFirst({
+          where: { organizationId: orgId, kind: 'PRIMARY', deletedAt: null },
+        }),
+    prisma.brand.findMany({
+      where: { organizationId: orgId, kind: 'COMPETITOR', deletedAt: null, monitoringActive: true },
+      select: { name: true },
+      orderBy: { name: 'asc' },
+      take: 15,
+    }),
+  ]);
+
+  const brandName = selectedBrand?.name ?? 'Target Brand';
+  const brandMetadata = selectedBrand
+    ? {
+        brandId: selectedBrand.id,
+        industry: selectedBrand.industry || undefined,
+        websiteUrl: selectedBrand.websiteUrl,
+        description: selectedBrand.description || undefined,
+        productsServices: selectedBrand.productsServices ?? [],
+        targetAudience: selectedBrand.targetAudience || undefined,
+        targetCountries: selectedBrand.targetCountries ?? [],
+      }
+    : undefined;
+  const competitorNames = competitors
+    .map((c) => c.name)
+    .filter((name) => name.toLowerCase() !== brandName.toLowerCase());
 
   if (!opportunityId) {
     return {
       promptText: '',
       brandName,
-      competitorsMentioned: [],
+      brandMetadata,
+      competitorsMentioned: competitorNames,
       benchmarkExcerpts: [],
       sources: [],
     };
@@ -49,7 +81,7 @@ async function buildEvidencePack(orgId: string, opportunityId?: string): Promise
       excerpt: e.excerpt,
     }));
 
-  // Pull real Tavily web search results for this prompt
+  // Pull real independent web search results for this prompt
   const sources: EvidencePack['sources'] = [];
   if (opp.promptId) {
     const searchRuns = await prisma.searchRun.findMany({
@@ -77,7 +109,8 @@ async function buildEvidencePack(orgId: string, opportunityId?: string): Promise
   return {
     promptText: opp.prompt?.text ?? opp.title,
     brandName,
-    competitorsMentioned: [],
+    brandMetadata,
+    competitorsMentioned: competitorNames,
     benchmarkExcerpts,
     sources,
   };
@@ -252,14 +285,15 @@ contentRouter.post(
   async (req, res, next) => {
     try {
       const orgId = req.org!.orgId;
-      const { opportunityId, personaId, title, generateImmediately } = req.body as {
+      const { opportunityId, brandId, personaId, title, generateImmediately } = req.body as {
         opportunityId?: string;
+        brandId?: string;
         personaId?: string | null;
         title: string;
         generateImmediately: boolean;
       };
 
-      const evidencePack = await buildEvidencePack(orgId, opportunityId);
+      const evidencePack = await buildEvidencePack(orgId, opportunityId, brandId);
 
       let initialContent: Record<string, unknown> = { goal: title, outline: [], referencedSourceIds: [] };
       let warnings: string[] = [];

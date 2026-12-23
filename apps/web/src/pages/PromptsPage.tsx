@@ -11,8 +11,18 @@ interface PromptItem {
   intent: string | null;
   country: string;
   businessRelevance: number;
+  targetBrandId?: string | null;
+  targetBrand?: { id: string; name: string; kind: string; industry: string } | null;
   createdAt?: string;
   _count: { aiResponses: number; searchRuns: number };
+}
+
+interface BrandSummary {
+  id: string;
+  name: string;
+  kind: 'PRIMARY' | 'COMPETITOR';
+  industry?: string;
+  targetCountries?: string[];
 }
 
 interface LlmModel {
@@ -29,13 +39,25 @@ export function PromptsPage() {
   const qc = useQueryClient();
 
   const [question, setQuestion] = useState('');
+  const [targetBrandId, setTargetBrandId] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [intentFilter, setIntentFilter] = useState<string>('ALL');
+  const [brandFilter, setBrandFilter] = useState<string>('ALL');
   const [page, setPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [includeSearch, setIncludeSearch] = useState(true);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const { data: brandsData } = useQuery({
+    queryKey: ['brands', orgId],
+    queryFn: () => apiFetch<{ brands: BrandSummary[] }>(`/orgs/${orgId}/brands`),
+    enabled: Boolean(orgId),
+  });
+
+  const brands = brandsData?.brands ?? [];
+  const primaryBrand = brands.find((b) => b.kind === 'PRIMARY') ?? null;
+  const defaultCountry = primaryBrand?.targetCountries?.[0] ?? 'US';
 
   const { data: promptsData, isLoading } = useQuery({
     queryKey: ['prompts', orgId],
@@ -53,7 +75,13 @@ export function PromptsPage() {
     mutationFn: () =>
       apiFetch<{ prompt: PromptItem }>(`/orgs/${orgId}/prompts`, {
         method: 'POST',
-        body: JSON.stringify({ text: question.trim(), businessRelevance: 4, country: 'IN', language: 'en' }),
+        body: JSON.stringify({
+          text: question.trim(),
+          targetBrandId: targetBrandId || null,
+          businessRelevance: 4,
+          country: defaultCountry,
+          language: 'en',
+        }),
       }),
     onSuccess: (res) => {
       setQuestion('');
@@ -96,10 +124,11 @@ export function PromptsPage() {
     const q = searchTerm.trim().toLowerCase();
     return prompts.filter((p) => {
       if (intentFilter !== 'ALL' && p.intent !== intentFilter) return false;
+      if (brandFilter !== 'ALL' && (p.targetBrandId ?? '') !== brandFilter) return false;
       if (q && !p.text.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [prompts, searchTerm, intentFilter]);
+  }, [prompts, searchTerm, intentFilter, brandFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -133,13 +162,34 @@ export function PromptsPage() {
           rows={3}
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
-          placeholder="Example: Which Indian payment gateway has the lowest failure rate for international SaaS cards and UPI subscriptions?"
+          placeholder={
+            primaryBrand
+              ? `Example: How does ${primaryBrand.name} compare with alternatives in ${primaryBrand.industry || 'its category'} for reliability and pricing?`
+              : 'Example: Which platforms in your category offer the strongest reliability, support, and transparent pricing?'
+          }
           className="glass-input mt-2.5 w-full resize-none rounded-2xl px-4 py-3 text-sm text-[#F5F1F7] placeholder:text-[#81778B]"
         />
         <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3">
-          <span className="text-[11px] text-[#81778B]">
-            Intent is automatically categorized on save using the GEOlytics ML classifier.
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            {brands.length > 0 && (
+              <select
+                aria-label="Associate prompt with brand"
+                value={targetBrandId}
+                onChange={(e) => setTargetBrandId(e.target.value)}
+                className="glass-input rounded-xl px-3 py-1.5 text-xs text-[#F5F1F7]"
+              >
+                <option value="">All workspace brands (general)</option>
+                {brands.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    Brand focus: {b.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <span className="text-[11px] text-[#81778B]">
+              Intent is automatically categorized on save using the GEOlytics ML classifier.
+            </span>
+          </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
@@ -193,6 +243,25 @@ export function PromptsPage() {
               className="glass-input w-full rounded-xl py-2 pl-9 pr-3 text-xs text-[#F5F1F7]"
             />
           </div>
+
+          {brands.length > 0 && (
+            <select
+              aria-label="Filter prompts by brand"
+              value={brandFilter}
+              onChange={(e) => {
+                setBrandFilter(e.target.value);
+                setPage(1);
+              }}
+              className="glass-input rounded-xl px-3 py-2 text-xs text-[#F5F1F7]"
+            >
+              <option value="ALL">All brands</option>
+              {brands.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          )}
 
           <div className="flex flex-wrap items-center gap-1.5">
             {availableIntents.map((intent) => (
@@ -269,6 +338,11 @@ export function PromptsPage() {
                       <span className="rounded-full border border-[#A3339B]/35 bg-[#51245F]/35 px-2.5 py-0.5 font-medium text-[#E0B3FF]">
                         {(p.intent ?? 'UNCATEGORIZED').replace(/_/g, ' ')}
                       </span>
+                      {p.targetBrand && (
+                        <span className="rounded-full border border-[#DFFF4F]/30 bg-[#DFFF4F]/10 px-2.5 py-0.5 font-medium text-[#DFFF4F]">
+                          {p.targetBrand.name}
+                        </span>
+                      )}
                       <span className="rounded-full border border-[rgba(230,210,245,0.12)] bg-[#140E1C]/70 px-2 py-0.5 font-mono tabular-nums text-[#B0A7B8]">
                         {p.country}
                       </span>

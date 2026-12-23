@@ -15,8 +15,17 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { EvidenceBadge, ModelRoutingBadge, SampleSize } from '../components/EvidenceBadge';
-import { GlassPanel, PageHeader, SENTIMENT_PILL_CLASS } from '../components/ui/Glass';
+import { GlassPanel, PageHeader, SENTIMENT_PILL_CLASS, SentimentScopeNotice } from '../components/ui/Glass';
 import { apiFetch, ApiError } from '../lib/api';
+
+interface BrandSummary {
+  id: string;
+  kind: 'PRIMARY' | 'COMPETITOR';
+  name: string;
+  industry?: string;
+  targetCountries?: string[];
+  monitoringActive?: boolean;
+}
 
 interface LlmModel {
   id: string;
@@ -119,11 +128,29 @@ interface ResponseDetail {
   };
 }
 
-const STARTER_QUESTIONS = [
-  'Which payment gateway in India has the most reliable UPI success rates for SaaS startups?',
-  'Compare Razorpay, Cashfree, PayU India, and Stripe on merchant onboarding speed and developer APIs.',
-  'What are the hidden transaction fees and settlement timelines for Indian payment gateways?',
+const GENERAL_STARTER_QUESTIONS = [
+  'Which cloud observability platforms offer the best pricing transparency and developer experience?',
+  'Compare leading enterprise CRM platforms on reliability, integrations, and customer support.',
+  'What are the most common customer complaints and strengths for modern project management tools?',
 ];
+
+function buildStarterQuestions(brands: BrandSummary[]): string[] {
+  const primary = brands.find((b) => b.kind === 'PRIMARY');
+  const competitors = brands.filter((b) => b.kind === 'COMPETITOR').slice(0, 3);
+  if (!primary) return GENERAL_STARTER_QUESTIONS;
+
+  const industryLabel = primary.industry?.trim() || 'this category';
+  const compNames = competitors.map((c) => c.name);
+  const compareList = [primary.name, ...compNames].join(', ');
+
+  return [
+    compNames.length > 0
+      ? `Compare ${compareList} on product quality, pricing transparency, and customer support.`
+      : `How does ${primary.name} compare against leading alternatives in ${industryLabel}?`,
+    `What are the biggest strengths and common criticisms of ${primary.name} according to buyers?`,
+    `Which brands are most recommended in ${industryLabel} for reliability and ease of use?`,
+  ];
+}
 
 type PipelineStage = 'QUEUED' | 'COLLECTING' | 'ANALYSING' | 'COMPLETED' | 'FAILED';
 
@@ -168,13 +195,32 @@ export function LiveCheckPage() {
   const [question, setQuestion] = useState(initialQ);
   const [linkedPromptId, setLinkedPromptId] = useState<string | null>(initialPromptId);
   const [selectedModelId, setSelectedModelId] = useState<string>('');
+  const [targetBrandId, setTargetBrandId] = useState<string>('');
   const [includeLlm, setIncludeLlm] = useState(true);
   const [includeSearch, setIncludeSearch] = useState(true);
-  const [country, setCountry] = useState('IN');
+  const [country, setCountry] = useState('US');
+  const [countryInitialized, setCountryInitialized] = useState(false);
   const [activeBatchId, setActiveBatchId] = useState<string | null>(null);
   const [selectedResponseId, setSelectedResponseId] = useState<string | null>(initialResponseId);
   const [evidenceTab, setEvidenceTab] = useState<'web' | 'grounding' | 'provider' | 'stated'>('web');
   const [error, setError] = useState<string | null>(null);
+
+  const { data: brandsData } = useQuery({
+    queryKey: ['brands', orgId],
+    queryFn: () => apiFetch<{ brands: BrandSummary[] }>(`/orgs/${orgId}/brands`),
+    enabled: Boolean(orgId),
+  });
+
+  const brands = brandsData?.brands ?? [];
+  const primaryBrand = brands.find((b) => b.kind === 'PRIMARY') ?? null;
+  const starterQuestions = useMemo(() => buildStarterQuestions(brands), [brands]);
+
+  useEffect(() => {
+    if (!countryInitialized && primaryBrand?.targetCountries?.[0]) {
+      setCountry(primaryBrand.targetCountries[0]);
+      setCountryInitialized(true);
+    }
+  }, [countryInitialized, primaryBrand]);
 
   const { data: modelsData } = useQuery({
     queryKey: ['models', orgId],
@@ -248,6 +294,7 @@ export function LiveCheckPage() {
           method: 'POST',
           body: JSON.stringify({
             text: trimmed,
+            targetBrandId: targetBrandId || null,
             country,
             language: 'en',
             businessRelevance: 4,
@@ -385,14 +432,18 @@ export function LiveCheckPage() {
               setQuestion(e.target.value);
               if (linkedPromptId && e.target.value !== initialQ) setLinkedPromptId(null);
             }}
-            placeholder="e.g. Compare Razorpay, Cashfree, PayU India, and Stripe on UPI reliability, settlement speed, and developer APIs."
+            placeholder={
+              primaryBrand
+                ? `e.g. How does ${primaryBrand.name} compare with alternatives on reliability, pricing, and customer support?`
+                : 'e.g. Compare leading platforms in your industry on reliability, pricing transparency, and customer experience.'
+            }
             className="glass-input w-full resize-none rounded-2xl px-4 py-3 text-sm text-[#F5F1F7] placeholder:text-[#81778B]"
           />
 
           {/* Starter chips */}
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] font-medium text-[#81778B]">Examples:</span>
-            {STARTER_QUESTIONS.map((q) => (
+            {starterQuestions.map((q) => (
               <button
                 key={q}
                 type="button"
@@ -447,6 +498,27 @@ export function LiveCheckPage() {
                 <span>Independent Web Search</span>
               </label>
 
+              {brands.length > 0 && (
+                <div className="inline-flex items-center gap-1.5">
+                  <label htmlFor="live-check-brand" className="text-[#81778B]">
+                    Focus brand
+                  </label>
+                  <select
+                    id="live-check-brand"
+                    value={targetBrandId}
+                    onChange={(e) => setTargetBrandId(e.target.value)}
+                    className="glass-input rounded-xl px-2.5 py-1.5 text-xs text-[#F5F1F7]"
+                  >
+                    <option value="">All tracked brands</option>
+                    {brands.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name} ({b.kind === 'PRIMARY' ? 'Primary' : 'Competitor'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div className="inline-flex items-center gap-1.5">
                 <label htmlFor="live-check-country" className="text-[#81778B]">
                   Region
@@ -457,9 +529,12 @@ export function LiveCheckPage() {
                   onChange={(e) => setCountry(e.target.value)}
                   className="glass-input rounded-xl px-2.5 py-1.5 text-xs text-[#F5F1F7]"
                 >
-                  <option value="IN">India (IN)</option>
                   <option value="US">United States (US)</option>
                   <option value="GB">United Kingdom (GB)</option>
+                  <option value="IN">India (IN)</option>
+                  <option value="DE">Germany (DE)</option>
+                  <option value="CA">Canada (CA)</option>
+                  <option value="AU">Australia (AU)</option>
                   <option value="SG">Singapore (SG)</option>
                 </select>
               </div>
@@ -747,6 +822,12 @@ export function LiveCheckPage() {
                     <h3 className="font-display text-sm font-semibold text-[#F5F1F7]">Brands Detected</h3>
                     <SampleSize n={responseDetail.response.mentions.length} min={1} unit="mentions" />
                   </div>
+
+                  <SentimentScopeNotice
+                    model={responseDetail.response.mentions[0]?.predictions[0]?.modelVersion ?? null}
+                    industry={primaryBrand?.industry}
+                    className="mt-3"
+                  />
 
                   <div className="mt-3.5 space-y-2.5">
                     {brandSummary.map((b) => (

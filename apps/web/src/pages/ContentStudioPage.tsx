@@ -3,16 +3,18 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
+  Building2,
   Check,
   CheckCircle2,
   Code2,
   Copy,
   ExternalLink,
   FileText,
+  Plus,
   Sparkles,
 } from 'lucide-react';
 import { GlassPanel, LoadingSkeleton, PageHeader } from '../components/ui/Glass';
-import { apiFetch } from '../lib/api';
+import { apiFetch, ApiError } from '../lib/api';
 
 interface Brief {
   id: string;
@@ -20,6 +22,15 @@ interface Brief {
   status: string;
   evidencePack: {
     promptText?: string;
+    brandName?: string;
+    brandMetadata?: {
+      industry?: string;
+      websiteUrl?: string;
+      description?: string;
+      productsServices?: string[];
+      targetAudience?: string;
+    };
+    competitorsMentioned?: string[];
     sources?: Array<{ sourceId: string; url: string; title: string; domain: string }>;
   };
   versions: Array<{
@@ -28,6 +39,13 @@ interface Brief {
     generationModel: string | null;
     validationWarnings: string[];
   }>;
+}
+
+interface BrandOption {
+  id: string;
+  name: string;
+  kind: 'PRIMARY' | 'COMPETITOR';
+  industry?: string;
 }
 
 function renderContentValue(val: unknown): React.ReactNode {
@@ -63,11 +81,42 @@ export function ContentStudioPage() {
   const qc = useQueryClient();
   const [rawOpenIds, setRawOpenIds] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [newTitle, setNewTitle] = useState('');
+  const [selectedBrandId, setSelectedBrandId] = useState('');
+  const [generateImmediately, setGenerateImmediately] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ['briefs', orgId],
     queryFn: () => apiFetch<{ briefs: Brief[] }>(`/orgs/${orgId}/briefs`),
     enabled: Boolean(orgId),
+  });
+
+  const { data: brandsData } = useQuery({
+    queryKey: ['brands', orgId],
+    queryFn: () => apiFetch<{ brands: BrandOption[] }>(`/orgs/${orgId}/brands`),
+    enabled: Boolean(orgId),
+  });
+
+  const brands = brandsData?.brands ?? [];
+
+  const createBrief = useMutation({
+    mutationFn: () =>
+      apiFetch(`/orgs/${orgId}/briefs`, {
+        method: 'POST',
+        body: JSON.stringify({
+          title: newTitle.trim(),
+          brandId: selectedBrandId || undefined,
+          generateImmediately,
+        }),
+      }),
+    onSuccess: () => {
+      setNewTitle('');
+      setCreateError(null);
+      void qc.invalidateQueries({ queryKey: ['briefs', orgId] });
+    },
+    onError: (err) =>
+      setCreateError(err instanceof ApiError ? err.message : 'Failed to create content brief'),
   });
 
   const approve = useMutation({
@@ -94,7 +143,7 @@ export function ContentStudioPage() {
       <PageHeader
         eyebrow="Editorial & Evidence Workspace"
         title="Content Studio"
-        subtitle="Evidence-backed content briefs generated strictly from verified benchmark & web evidence packs. Unverified external URLs are stripped automatically."
+        subtitle="Evidence-backed content briefs generated strictly from verified benchmark & web evidence packs and brand metadata. Unverified external URLs are stripped automatically."
         actions={
           <Link
             to={`/app/${orgId}/opportunities`}
@@ -105,6 +154,68 @@ export function ContentStudioPage() {
           </Link>
         }
       />
+
+      {/* Brand-Grounded Brief Composer */}
+      <GlassPanel variant="elevated" className="p-5 sm:p-6">
+        <div className="mb-3.5 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.09em] text-[#DFFF4F]">
+          <Building2 className="h-3.5 w-3.5" />
+          <span>Create Brand-Grounded Brief</span>
+        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (newTitle.trim().length < 3) return;
+            createBrief.mutate();
+          }}
+          className="grid grid-cols-1 gap-3 md:grid-cols-12"
+        >
+          {createError && (
+            <div className="rounded-xl border border-[#FF6B81]/35 bg-[#FF6B81]/12 px-3.5 py-2 text-xs text-[#FF8FA0] md:col-span-12">
+              {createError}
+            </div>
+          )}
+          <input
+            required
+            minLength={3}
+            value={newTitle}
+            onChange={(e) => setNewTitle(e.target.value)}
+            placeholder="Brief title (e.g. Comparison guide: transparency, reliability, and enterprise onboarding)"
+            className="glass-input rounded-xl px-3.5 py-2 text-xs md:col-span-6"
+          />
+          <select
+            aria-label="Target brand for brief"
+            value={selectedBrandId}
+            onChange={(e) => setSelectedBrandId(e.target.value)}
+            className="glass-input rounded-xl px-3 py-2 text-xs md:col-span-3"
+          >
+            <option value="">Primary workspace brand</option>
+            {brands.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name} {b.industry ? `(${b.industry})` : ''}
+              </option>
+            ))}
+          </select>
+          <div className="flex items-center justify-between gap-2 md:col-span-3">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-[#B0A7B8]">
+              <input
+                type="checkbox"
+                checked={generateImmediately}
+                onChange={(e) => setGenerateImmediately(e.target.checked)}
+                className="accent-[#DFFF4F]"
+              />
+              <span>AI draft</span>
+            </label>
+            <button
+              type="submit"
+              disabled={createBrief.isPending || newTitle.trim().length < 3}
+              className="btn-lime inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs disabled:opacity-40"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>{createBrief.isPending ? 'Creating…' : 'Create Brief'}</span>
+            </button>
+          </div>
+        </form>
+      </GlassPanel>
 
       {isLoading ? (
         <LoadingSkeleton rows={2} />
@@ -206,8 +317,43 @@ export function ContentStudioPage() {
                     )}
                   </div>
 
-                  {/* Right: Grounded Evidence Pack */}
-                  <div className="lg:col-span-4">
+                  {/* Right: Brand Context + Grounded Evidence Pack */}
+                  <div className="space-y-4 lg:col-span-4">
+                    {(b.evidencePack?.brandName || b.evidencePack?.brandMetadata) && (
+                      <div className="glass-subtle rounded-2xl p-4">
+                        <div className="text-[10px] font-semibold uppercase tracking-[0.11em] text-[#DFFF4F]">
+                          Brand Metadata Context
+                        </div>
+                        <div className="mt-2 space-y-1.5 text-xs">
+                          <div className="font-semibold text-[#F5F1F7]">
+                            {b.evidencePack.brandName}
+                            {b.evidencePack.brandMetadata?.industry && (
+                              <span className="ml-2 rounded-full border border-[#A3339B]/35 bg-[#51245F]/35 px-2 py-0.5 text-[10px] font-medium text-[#E0B3FF]">
+                                {b.evidencePack.brandMetadata.industry}
+                              </span>
+                            )}
+                          </div>
+                          {b.evidencePack.brandMetadata?.targetAudience && (
+                            <p className="text-[11px] text-[#B0A7B8]">
+                              Audience: {b.evidencePack.brandMetadata.targetAudience}
+                            </p>
+                          )}
+                          {(b.evidencePack.brandMetadata?.productsServices?.length ?? 0) > 0 && (
+                            <div className="flex flex-wrap gap-1 pt-1">
+                              {b.evidencePack.brandMetadata!.productsServices!.map((ps) => (
+                                <span
+                                  key={ps}
+                                  className="rounded-full border border-[rgba(230,210,245,0.14)] bg-[#140E1C]/80 px-2 py-0.5 text-[10px] text-[#E5DCEB]"
+                                >
+                                  {ps}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
                     <div className="glass-subtle rounded-2xl p-4">
                       <div className="text-[10px] font-semibold uppercase tracking-[0.11em] text-[#E0B3FF]">
                         Verified Evidence Pack ({sources.length})

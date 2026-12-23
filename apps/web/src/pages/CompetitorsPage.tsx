@@ -20,6 +20,7 @@ import {
   GlassPanel,
   LoadingSkeleton,
   PageHeader,
+  SentimentScopeNotice,
 } from '../components/ui/Glass';
 import { apiFetch, type PeriodComparisonData, type PeriodComparisonGridPayload } from '../lib/api';
 
@@ -117,6 +118,12 @@ export function CompetitorsPage() {
       const qs = params.toString();
       return apiFetch<CompetitorsResponse>(`/orgs/${orgId}/analytics/competitors${qs ? `?${qs}` : ''}`);
     },
+    enabled: Boolean(orgId),
+  });
+
+  const { data: brandsData } = useQuery({
+    queryKey: ['brands', orgId],
+    queryFn: () => apiFetch<{ brands: Array<{ kind: string; industry: string }> }>(`/orgs/${orgId}/brands`),
     enabled: Boolean(orgId),
   });
 
@@ -252,6 +259,11 @@ export function CompetitorsPage() {
           {data.warning}
         </div>
       )}
+
+      <SentimentScopeNotice
+        model={data?.sentimentModel ?? data?.activeSentimentModel}
+        industry={brandsData?.brands.find((b) => b.kind === 'PRIMARY')?.industry}
+      />
 
       {/* Visual Stacked 4-Class Sentiment Composition by Brand */}
       {sentimentChartData.length > 0 && (

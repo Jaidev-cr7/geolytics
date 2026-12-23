@@ -205,3 +205,59 @@ export function LoadingSkeleton({ rows = 3 }: { rows?: number }) {
     </div>
   );
 }
+
+export const INDUSTRY_SUGGESTIONS = [
+  'Technology & SaaS',
+  'Cloud & Developer Tools',
+  'Banking & Financial Services',
+  'Payments & FinTech',
+  'E-Commerce & Retail',
+  'Healthcare & Life Sciences',
+  'Cybersecurity',
+  'Automotive & Mobility',
+  'Airlines & Travel',
+  'Hotels & Hospitality',
+  'Education & EdTech',
+  'Logistics & Supply Chain',
+  'Media & Entertainment',
+  'Telecommunications',
+  'Consumer Goods & Food',
+  'Energy & Utilities',
+  'Insurance',
+  'Real Estate',
+  'HR & Productivity',
+  'Marketing & Advertising',
+] as const;
+
+const PAYMENT_INDUSTRY_RE = /payment|fintech|gateway|upi|checkout|merchant/i;
+
+export function SentimentScopeNotice({
+  model,
+  industry,
+  className = '',
+}: {
+  model?: { name: string; version: string; kind?: string } | null;
+  industry?: string | null;
+  className?: string;
+}) {
+  if (!model) return null;
+  const isV1PaymentTrained =
+    model.version.startsWith('1.') || model.name.toLowerCase().includes('geolytics-aspect-sentiment');
+  const isPaymentIndustry = Boolean(industry && PAYMENT_INDUSTRY_RE.test(industry));
+  if (!isV1PaymentTrained) return null;
+
+  return (
+    <div
+      className={`glass-subtle flex flex-wrap items-start gap-2.5 rounded-xl border border-[#A3339B]/30 px-3.5 py-2.5 text-[11px] leading-relaxed text-[#C7BBD2] ${className}`}
+    >
+      <span className="mt-0.5 inline-flex shrink-0 rounded-full border border-[#A3339B]/40 bg-[#51245F]/45 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#E0B3FF]">
+        {model.name} v{model.version}
+      </span>
+      <p className="min-w-0 flex-1">
+        {isPaymentIndustry
+          ? 'Active sentiment predictions use the production V1 model trained on LLM-assisted payment-domain annotations. Validate critical decisions against an independent human-reviewed Gold Set.'
+          : 'Active sentiment predictions use the production V1 model (trained on payment-gateway data). For brands outside payment infrastructure, treat scores as directional only — not validated general-purpose accuracy — until a cross-industry model is evaluated and promoted.'}
+      </p>
+    </div>
+  );
+}

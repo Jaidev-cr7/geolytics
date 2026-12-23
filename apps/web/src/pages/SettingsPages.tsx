@@ -1414,7 +1414,7 @@ export function MlSettingsPage() {
                 minLength={2}
                 value={goldSetName}
                 onChange={(e) => setGoldSetName(e.target.value)}
-                placeholder="e.g. fintech-india-eval"
+                placeholder="e.g. brand-sentiment-gold-v1"
                 className="rounded-md border border-[#343446] bg-[#18181F] px-3 py-1.5 text-xs text-[#F5F5F7]"
               />
             </label>

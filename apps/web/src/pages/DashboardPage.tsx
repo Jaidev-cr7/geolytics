@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowRight, Calendar, Radar, RotateCcw, Sparkles } from 'lucide-react';
+import { ArrowRight, Building2, Calendar, Radar, RotateCcw, Sparkles } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
   ChangeStatusBadge,
@@ -22,6 +22,7 @@ import {
   MetricCard,
   PageHeader,
   SENTIMENT_BAR_CLASS,
+  SentimentScopeNotice,
 } from '../components/ui/Glass';
 import { apiFetch, type PeriodComparisonData, type PeriodComparisonGridPayload } from '../lib/api';
 
@@ -156,6 +157,22 @@ export function DashboardPage() {
     enabled: Boolean(orgId),
   });
 
+  const { data: brandsData } = useQuery({
+    queryKey: ['brands', orgId],
+    queryFn: () =>
+      apiFetch<{
+        brands: Array<{
+          id: string;
+          kind: 'PRIMARY' | 'COMPETITOR';
+          name: string;
+          industry: string;
+          productsServices?: string[];
+          monitoringActive?: boolean;
+        }>;
+      }>(`/orgs/${orgId}/brands`),
+    enabled: Boolean(orgId),
+  });
+
   const { data: sentiment } = useQuery({
     queryKey: ['sentiment-overview', orgId, fromDate, toDate],
     queryFn: () => {
@@ -190,6 +207,13 @@ export function DashboardPage() {
 
   const fallbackPromptCount = primaryMetric?.promptCount ?? activeMetrics[0]?.promptCount ?? 0;
 
+  const workspaceBrands = brandsData?.brands ?? [];
+  const workspacePrimary = workspaceBrands.find((b) => b.kind === 'PRIMARY') ?? null;
+  const workspaceCompetitorCount = workspaceBrands.filter((b) => b.kind === 'COMPETITOR').length;
+  const quickPlaceholder = workspacePrimary
+    ? `Run an instant live visibility check for ${workspacePrimary.name}: e.g. Compare ${workspacePrimary.name} with top ${workspacePrimary.industry || 'industry'} alternatives`
+    : 'Run an instant live visibility check: e.g. Compare top platforms in your industry on reliability and pricing';
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -210,6 +234,53 @@ export function DashboardPage() {
           </>
         }
       />
+
+      {/* Active Brand Context / Onboarding Strip */}
+      {workspacePrimary ? (
+        <GlassPanel variant="subtle" className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#DFFF4F]/30 bg-[#DFFF4F]/12 text-[#DFFF4F]">
+              <Building2 className="h-3.5 w-3.5" />
+            </span>
+            <span className="font-display font-semibold text-[#F5F1F7]">{workspacePrimary.name}</span>
+            {workspacePrimary.industry && (
+              <span className="rounded-full border border-[#A3339B]/35 bg-[#51245F]/35 px-2.5 py-0.5 text-[11px] text-[#E0B3FF]">
+                {workspacePrimary.industry}
+              </span>
+            )}
+            <span className="font-mono text-[11px] text-[#81778B]">
+              {workspaceCompetitorCount} tracked competitor{workspaceCompetitorCount === 1 ? '' : 's'}
+              {(workspacePrimary.productsServices?.length ?? 0) > 0
+                ? ` · ${workspacePrimary.productsServices!.length} products/services`
+                : ''}
+            </span>
+          </div>
+          <Link
+            to={`/app/${orgId}/brand`}
+            className="text-[11px] font-semibold text-[#DFFF4F] hover:underline"
+          >
+            Manage Brand Profile →
+          </Link>
+        </GlassPanel>
+      ) : (
+        <GlassPanel variant="elevated" className="flex flex-wrap items-center justify-between gap-4 border-[#DFFF4F]/28 px-5 py-4">
+          <div className="min-w-0">
+            <div className="text-xs font-semibold uppercase tracking-[0.09em] text-[#DFFF4F]">
+              Workspace Onboarding
+            </div>
+            <p className="mt-1 text-xs text-[#B0A7B8]">
+              Register your primary brand, industry metadata, and competitors to track AI benchmark visibility across any sector.
+            </p>
+          </div>
+          <Link
+            to={`/app/${orgId}/brand`}
+            className="btn-lime inline-flex shrink-0 items-center gap-1.5 rounded-xl px-4 py-2 text-xs"
+          >
+            <Building2 className="h-3.5 w-3.5" />
+            <span>Configure Brand Profile</span>
+          </Link>
+        </GlassPanel>
+      )}
 
       {/* Evidence Provenance Strip */}
       <EvidenceStrip
@@ -238,7 +309,7 @@ export function DashboardPage() {
               aria-label="Ask a question for a live brand visibility check"
               value={quickQuestion}
               onChange={(e) => setQuickQuestion(e.target.value)}
-              placeholder="Run an instant live visibility check: e.g. Which payment gateway has the best developer APIs?"
+              placeholder={quickPlaceholder}
               className="min-w-0 flex-1 border-0 bg-transparent px-1 py-1 text-sm text-[#F5F1F7] placeholder:text-[#81778B] focus:shadow-none"
             />
           </div>
@@ -564,6 +635,12 @@ export function DashboardPage() {
                 <p className="py-8 text-xs text-[#81778B]">No scored LLM benchmark mentions yet.</p>
               )}
             </div>
+
+            <SentimentScopeNotice
+              model={sentiment?.model ?? sentiment?.activeModel}
+              industry={workspacePrimary?.industry}
+              className="mt-4"
+            />
           </div>
 
           <div className="mt-5 border-t border-[rgba(230,210,245,0.11)] pt-3.5">
